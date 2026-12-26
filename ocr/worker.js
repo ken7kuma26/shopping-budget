@@ -200,6 +200,7 @@ function mergeBoxes(boxes) {
     const a = list[i], b = list[j], main = a.w >= b.w ? a : b;
     const big = Math.max(a.h, b.h), small = Math.min(a.h, b.h);
     if (small / big < .75) continue;
+    if (Math.min(a.w / a.h, b.w / b.h) > 1.4) continue; // つなぐのは、どちらかが1文字ぶんのときだけ
     const c = Math.cos(main.angle), s = Math.sin(main.angle), dx = b.cx - a.cx, dy = b.cy - a.cy;
     const along = Math.abs(dx * c + dy * s), across = Math.abs(-dx * s + dy * c);
     if (across > small * .25 || along - (a.w + b.w) / 2 > small * .15) continue;
