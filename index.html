@@ -371,6 +371,53 @@
   }
   .chip[aria-pressed=true]{ background: var(--ok); border-color: var(--ok); color: var(--paper); }
 
+  .seg{ display:flex; flex:none; border:1px solid var(--ink-soft); }
+  .seg button{
+    min-width:48px;
+    min-height:40px;
+    padding:0 8px;
+    border:none;
+    background:transparent;
+    color: var(--ink-soft);
+    font-family: var(--sans);
+    font-size:13px;
+    font-weight:700;
+  }
+  .seg button[aria-pressed=true]{ background: var(--ink); color: var(--paper); }
+  .tax-detail{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin-bottom:10px;
+    font-size:12px;
+    color: var(--ink-soft);
+  }
+  .tax-detail[hidden]{ display:none; }
+  .tax-preview{ margin-left:auto; font-family: var(--mono); font-size:14px; color: var(--ink); }
+  select.category{ font-family: var(--sans); font-size:16px; }
+  select.category:has(option[value=""]:checked){ color: var(--ink-soft); }
+  .add-actions{ display:flex; gap:8px; margin-top:6px; }
+  .add-actions .add-btn{ flex:1; margin-top:0; }
+  .clear-btn{
+    min-height:48px;
+    padding:0 14px;
+    background:transparent;
+    color: var(--ink-soft);
+    border:1px solid var(--ink-soft);
+    font-family: var(--sans);
+    font-size:13px;
+  }
+  .expire{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    font-size:12px;
+    color: var(--ink-soft);
+  }
+  .expire select{ width:auto; padding-right:22px; font-family: var(--sans); font-size:16px; border-bottom-width:1px; }
+  .expire-note{ margin:0 0 14px; padding:10px 12px; border:1px solid var(--warn); color: var(--warn); font-size:13px; line-height:1.5; }
+
   /* キーボードに隠れないよう、画面上部の残り予算のすぐ下に出す */
   .toast{
     position:absolute;
@@ -416,6 +463,8 @@
     <div class="toast" id="toast" role="status"></div>
   </div>
 
+  <p class="expire-note" id="expireNote" role="status" hidden></p>
+
   <div class="field">
     <label for="budgetInput">予算</label>
     <div class="row">
@@ -426,7 +475,7 @@
 
   <hr class="dashed">
 
-  <div class="field">
+  <div class="field" id="addForm">
     <label for="itemName">カゴに追加</label>
     <div class="scan" id="scan" hidden>
       <button type="button" class="scan-btn" id="scanBtn">値札を撮る</button>
@@ -438,8 +487,23 @@
     </div>
     <div class="chips" id="nameChips"></div>
     <div class="row" style="margin-bottom:8px;">
+      <select id="itemCategory" class="qty-select category" aria-label="カテゴリ（任意）"></select>
+    </div>
+    <div class="row" style="margin-bottom:8px;">
       <span class="yen-sign">¥</span>
       <input type="text" id="itemPrice" placeholder="金額（1個あたり）" aria-label="金額（1個あたり）" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+      <div class="seg" role="group" aria-label="税込・税抜">
+      <button type="button" data-tax="in">税込</button>
+      <button type="button" data-tax="ex">税抜</button>
+    </div>
+    </div>
+    <div class="tax-detail" hidden>
+      <span>税率</span>
+      <div class="seg" role="group" aria-label="税率">
+        <button type="button" data-rate="8">8%</button>
+        <button type="button" data-rate="10">10%</button>
+      </div>
+      <span class="tax-preview"></span>
     </div>
     <div class="chips" id="priceChips"></div>
     <div class="row">
@@ -447,7 +511,10 @@
       <select id="itemQty" class="qty-select" aria-label="個数"></select>
     </div>
   </div>
-  <button type="button" class="add-btn" id="addBtn">カゴに入れる ＋</button>
+  <div class="add-actions">
+    <button type="button" class="clear-btn" id="clearBtn">入力を消す</button>
+    <button type="button" class="add-btn" id="addBtn">カゴに入れる ＋</button>
+  </div>
 
   <hr class="dashed">
 
@@ -461,6 +528,17 @@
   <p class="save-note" id="saveNote" hidden>この端末では保存できません。ページを閉じると内容が消えます。</p>
 
   <button type="button" class="reset-link" id="resetBtn">カゴをすべて空にする</button>
+  <div class="expire">
+    <label for="expireSelect">最後の操作から</label>
+    <select id="expireSelect" class="qty-select">
+      <option value="6">6時間で自動削除</option>
+      <option value="12">12時間で自動削除</option>
+      <option value="24">24時間で自動削除</option>
+      <option value="72">3日で自動削除</option>
+      <option value="168">7日で自動削除</option>
+      <option value="0">自動削除しない</option>
+    </select>
+  </div>
 
   <div class="barcode"></div>
   <div class="thanks">THANK YOU FOR SHOPPING</div>
@@ -476,7 +554,15 @@
 
 <script>
   const STORAGE_KEY = 'shopping-budget-v1';
+  const PREFS_KEY = 'shopping-budget-prefs-v1';
   const MAX_QTY = 20;
+  // 税率は、税抜で入力したときの初期値に使う(お酒は食品売り場にあっても10%)
+  const CATEGORIES = [
+    ['食品', 8, ['野菜・果物', '精肉', '鮮魚', '卵・乳製品', '米・パン・麺', '惣菜・冷凍食品', '調味料', 'お菓子', '飲み物', 'その他の食品']],
+    ['お酒', 10, ['お酒']],
+    ['非食品', 10, ['日用品', '洗面・化粧品', 'ペット用品', '衣類', 'その他の非食品']]
+  ];
+  const CATEGORY_RATE = new Map(CATEGORIES.flatMap(([, rate, names]) => names.map(n => [n, rate])));
   const $ = id => document.getElementById(id);
 
   const budgetInput = $('budgetInput');
@@ -487,12 +573,19 @@
   const itemsList = $('itemsList');
 
   let budget = 0;
-  let items = [];   // {id, name, price, qty}
+  let items = [];   // {id, name, price, qty, category, tax, rate} priceは入力したままの額
   let nextId = 1;
-  let draft = null; // 編集中の入力内容 {id, name, price, qty}
+  let draft = null; // 編集中の入力内容(itemsと同じ形で、priceは文字列)
+  let updatedAt = Date.now();
+  let prefs = { tax: 'in', expireHours: 24 };
 
   function yen(n){
     return '¥' + n.toLocaleString('ja-JP');
+  }
+
+  // 1個あたりの税込の額。端数は切り捨て
+  function unitPrice(it){
+    return it.tax === 'ex' ? Math.floor(it.price * (100 + it.rate) / 100) : it.price;
   }
 
   // 全角数字やカンマを受け付け、整数の円にする。読めなければ0
@@ -505,24 +598,72 @@
 
   function load(){
     try{
+      const saved = JSON.parse(localStorage.getItem(PREFS_KEY));
+      if(saved){
+        if(saved.tax === 'ex') prefs.tax = 'ex';
+        if([0, 6, 12, 24, 72, 168].includes(saved.expireHours)) prefs.expireHours = saved.expireHours;
+      }
       const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
       if(!data) return;
+      // 日時のない以前のデータは、いま操作したものとして数え始める
+      const dated = data.updatedAt > 0 && data.updatedAt <= Date.now();
+      if(dated) updatedAt = data.updatedAt;
       if(data.budget > 0) budget = Math.round(data.budget);
       if(Array.isArray(data.items)){
         items = data.items
           .filter(it => it && it.price > 0 && it.qty >= 1 && it.qty <= MAX_QTY)
-          .map(it => ({ id: nextId++, name: String(it.name), price: Math.round(it.price), qty: Math.round(it.qty) }));
+          .map(it => ({ id: nextId++, name: String(it.name), price: Math.round(it.price), qty: Math.round(it.qty),
+            category: CATEGORY_RATE.has(it.category) ? it.category : '', tax: it.tax === 'ex' ? 'ex' : 'in', rate: it.rate === 10 ? 10 : 8 }));
       }
+      if(!dated) save();
     }catch(e){ /* 壊れたデータは無視して空の状態から始める */ }
   }
 
   function save(){
+    updatedAt = Date.now();
     try{
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ budget, items }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ budget, items, updatedAt }));
       $('saveNote').hidden = true;
     }catch(e){
       $('saveNote').hidden = false;
     }
+  }
+
+  function savePrefs(){
+    try{ localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); }catch(e){ /* 次回は初期設定に戻るだけ */ }
+  }
+
+  function buildCategoryOptions(select, selected){
+    select.add(new Option('カテゴリ（任意）', ''));
+    for(const [group, , names] of CATEGORIES){
+      const box = document.createElement('optgroup');
+      box.label = group;
+      for(const n of names) box.append(new Option(n, n));
+      select.append(box);
+    }
+    select.value = selected;
+  }
+
+  // 税込/税抜と税率のボタンを、金額・カテゴリの欄と連動させる(追加欄と編集欄で共用)
+  function bindTax(root, priceInput, categorySelect, state, onChange){
+    const press = (attr, value) => root.querySelectorAll(`[data-${attr}]`)
+      .forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))));
+    const refresh = () => {
+      press('tax', state.tax);
+      press('rate', state.rate);
+      root.querySelector('.tax-detail').hidden = state.tax !== 'ex';
+      const price = toYen(priceInput.value);
+      root.querySelector('.tax-preview').textContent = price ? `税込 ${yen(unitPrice({ ...state, price }))}` : '';
+    };
+    const set = change => { Object.assign(state, change); refresh(); if(onChange) onChange(change); };
+    root.querySelectorAll('[data-tax]').forEach(b => b.addEventListener('click', () => set({ tax: b.dataset.tax })));
+    root.querySelectorAll('[data-rate]').forEach(b => b.addEventListener('click', () => set({ rate: Number(b.dataset.rate) })));
+    categorySelect.addEventListener('change', () => {
+      if(categorySelect.value) set({ rate: CATEGORY_RATE.get(categorySelect.value) });
+    });
+    priceInput.addEventListener('input', refresh);
+    refresh();
+    return { state, set, refresh };
   }
 
   function buildQtyOptions(select, selected){
@@ -555,12 +696,17 @@
   function itemRow(it){
     const row = el('div', 'item-row');
     const name = el('span', 'item-name', it.name);
-    if(it.qty > 1) name.append(el('span', 'item-qty', `${yen(it.price)} × ${it.qty}`));
+    const detail = [
+      it.category,
+      it.tax === 'ex' ? `税抜${yen(it.price)}+${it.rate}%` : '',
+      it.qty > 1 ? `${yen(unitPrice(it))} × ${it.qty}` : ''
+    ].filter(Boolean).join(' / ');
+    if(detail) name.append(el('span', 'item-qty', detail));
     row.append(
       name,
-      el('span', 'item-price', yen(it.price * it.qty)),
+      el('span', 'item-price', yen(unitPrice(it) * it.qty)),
       iconButton('item-edit', '✎', `${it.name}を編集`, () => {
-        draft = { id: it.id, name: it.name, price: String(it.price), qty: it.qty };
+        draft = { ...it, price: String(it.price) };
         renderItems();
       }),
       iconButton('item-del', '✕', `${it.name}を削除`, () => {
@@ -578,15 +724,29 @@
         <label for="editName">品名</label>
         <input type="text" class="edit-name" id="editName" autocomplete="off">
       </div>
-      <div class="row" style="gap:12px;">
-        <div class="field" style="flex:1;">
+      <div class="field">
+        <label for="editCategory">カテゴリ</label>
+        <select class="qty-select category" id="editCategory"></select>
+      </div>
+      <div class="field">
           <label for="editPrice">金額（1個あたり）</label>
-          <div class="row"><span class="yen-sign">¥</span><input type="text" class="edit-price" id="editPrice" inputmode="numeric" pattern="[0-9]*" autocomplete="off"></div>
-        </div>
-        <div class="field" style="flex:1;">
+          <div class="row"><span class="yen-sign">¥</span><input type="text" class="edit-price" id="editPrice" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+        <div class="seg" role="group" aria-label="税込・税抜">
+          <button type="button" data-tax="in">税込</button>
+          <button type="button" data-tax="ex">税抜</button>
+        </div></div>
+      </div>
+      <div class="tax-detail" hidden>
+      <span>税率</span>
+      <div class="seg" role="group" aria-label="税率">
+        <button type="button" data-rate="8">8%</button>
+        <button type="button" data-rate="10">10%</button>
+      </div>
+      <span class="tax-preview"></span>
+    </div>
+      <div class="field">
           <label for="editQty">個数</label>
           <div class="row"><span class="yen-sign qty-sign">×</span><select class="edit-qty qty-select" id="editQty"></select></div>
-        </div>
       </div>
       <div class="edit-actions">
         <button type="button" class="edit-save">保存</button>
@@ -598,17 +758,23 @@
     name.value = draft.name;
     price.value = draft.price;
     buildQtyOptions(qty, draft.qty);
+    const category = row.querySelector('.category');
+    buildCategoryOptions(category, draft.category);
+    const keep = () => {
+      draft = { id: it.id, name: name.value, price: price.value, qty: Number(qty.value), category: category.value, ...tax.state };
+    };
+    const tax = bindTax(row, price, category, { tax: draft.tax, rate: draft.rate }, () => keep());
 
     // 編集中に他の商品を追加・削除しても入力が消えないよう控えておく
-    row.addEventListener('input', () => {
-      draft = { id: it.id, name: name.value, price: price.value, qty: Number(qty.value) };
-    });
+    row.addEventListener('input', keep);
     row.querySelector('.edit-save').addEventListener('click', () => {
       const newPrice = toYen(price.value);
       if(!newPrice){ flagError(price); return; }
       it.name = name.value.trim() || it.name;
       it.price = newPrice;
       it.qty = Number(qty.value);
+      it.category = category.value;
+      Object.assign(it, tax.state);
       draft = null;
       update();
     });
@@ -626,7 +792,7 @@
   }
 
   function renderSummary(){
-    const total = items.reduce((sum, it) => sum + it.price * it.qty, 0);
+    const total = items.reduce((sum, it) => sum + unitPrice(it) * it.qty, 0);
     const remaining = budget - total;
     const ratio = budget > 0 ? total / budget : (total > 0 ? 1 : 0);
     const state = remaining < 0 ? 'over' : ratio >= 0.8 ? 'warn' : 'ok';
@@ -639,6 +805,7 @@
   }
 
   function update(){
+    $('expireNote').hidden = true;
     save();
     renderItems();
     renderSummary();
@@ -653,6 +820,20 @@
     toastTimer = setTimeout(() => toast.classList.remove('show'), 2000);
   }
 
+  const itemCategory = $('itemCategory');
+  let addTax; // 追加欄の税込/税抜。読み込み後に作る
+
+  function clearInputs(){
+    scanId++; // 読み取り中の写真があれば、その結果は使わない
+    itemName.value = '';
+    itemPrice.value = '';
+    itemQty.value = '1';
+    itemCategory.value = '';
+    addTax.state.rate = 8;
+    addTax.refresh();
+    clearScan();
+  }
+
   function addItem(){
     const price = toYen(itemPrice.value);
     if(!price){ flagError(itemPrice); return; }
@@ -661,12 +842,11 @@
       id: nextId++,
       name,
       price,
-      qty: Number(itemQty.value)
+      qty: Number(itemQty.value),
+      category: itemCategory.value,
+      ...addTax.state
     });
-    itemName.value = '';
-    itemPrice.value = '';
-    itemQty.value = '1';
-    clearScan();
+    clearInputs();
     update();
     showToast(`${name}が追加されました`);
   }
@@ -677,6 +857,7 @@
   const scanFile = $('scanFile');
   let scanWorker = null;
   let scanTimer;
+  let scanId = 0;
 
   function scanReady(){
     try{ return localStorage.getItem(SCAN_READY_KEY) === '1'; }catch(e){ return false; }
@@ -711,10 +892,38 @@
       chip.setAttribute('aria-pressed', String(o.value === input.value));
       chip.addEventListener('click', () => {
         input.value = o.value;
+        if(o.tax) addTax.set({ tax: o.tax });
+        addTax.refresh();
         for(const c of box.children) c.setAttribute('aria-pressed', String(c === chip));
       });
       return chip;
     })));
+  }
+
+  const taxOf = kind => kind === '税抜' ? 'ex' : kind === '税込' ? 'in' : '';
+
+  // 価格が写っていない値下げシール。入力済み(またはこれから入力する)金額に適用する
+  function offerDiscount(discount, applyDiscount){
+    const apply = () => {
+      const base = toYen(itemPrice.value);
+      if(!base){ flagError(itemPrice); return false; }
+      const value = applyDiscount(base, discount);
+      if(!value){ scanNote(`${discount.label}にすると0円以下になります。金額を確認してください`, true); return false; }
+      itemPrice.value = String(value);
+      addTax.refresh();
+      showChips($('priceChips'), itemPrice, [
+        { value: String(value), text: `${discount.label} ${yen(value)}` },
+        { value: String(base), text: `元の金額 ${yen(base)}` }
+      ]);
+      scanNote(`${discount.label}を計算しました。金額を確認して、カゴに入れてください`);
+      return true;
+    };
+    if(toYen(itemPrice.value)){ apply(); return; }
+    const chip = el('button', 'chip', `${discount.label}にする`);
+    chip.type = 'button';
+    chip.addEventListener('click', apply);
+    $('priceChips').replaceChildren(chip);
+    scanNote(`${discount.label}のシールを読み取りました。元の金額を入力して「${discount.label}にする」を押してください`);
   }
 
   async function photoPixels(file){
@@ -753,20 +962,31 @@
 
   async function scanPhoto(file){
     clearScan();
+    const id = ++scanId;
     scanBtn.disabled = true;
     scanNote('読み取っています…');
     try{
-      const [{ readPriceTag }, image] = await Promise.all([import('./ocr/price-tag.js'), photoPixels(file)]);
-      const { prices, names } = readPriceTag(await recognize(image));
+      const [{ readPriceTag, applyDiscount }, image] = await Promise.all([import('./ocr/price-tag.js'), photoPixels(file)]);
+      const { prices, names, discount } = readPriceTag(await recognize(image));
       try{ localStorage.setItem(SCAN_READY_KEY, '1'); }catch(e){ /* 案内文が残るだけなので続ける */ }
+
+      if(id !== scanId){ scanNote(''); return; }
+      if(discount && prices.every(p => p.label === '単価')){
+        if(!itemName.value) itemName.value = names[0] || '';
+        offerDiscount(discount, applyDiscount);
+        return;
+      }
 
       itemName.value = names[0] || '';
       itemPrice.value = prices.length ? String(prices[0].value) : '';
+      if(prices.length && taxOf(prices[0].tax)) addTax.set({ tax: taxOf(prices[0].tax) });
+      addTax.refresh();
       showChips($('nameChips'), itemName, names.map(n => ({ value: n, text: n })));
-      showChips($('priceChips'), itemPrice, prices.map(p => ({ value: String(p.value), text: `${p.label} ${yen(p.value)}`.trim() })));
+      showChips($('priceChips'), itemPrice, prices.map(p => ({ value: String(p.value), tax: taxOf(p.tax), text: `${p.label} ${yen(p.value)}`.trim() })));
 
       if(!prices.length) scanNote('金額を読み取れませんでした。値札だけが大きく写るように撮り直すか、金額を入力してください', true);
-      else if(prices[0].label === '税抜') scanNote('税抜の金額です。品名と金額を確認して、カゴに入れてください');
+      else if(discount) scanNote(`値下げ（${discount.label}）を反映した金額です。品名と金額を確認して、カゴに入れてください`);
+      else if(prices[0].tax === '税抜') scanNote('税抜の金額なので、消費税を足して計算します。税率を確認して、カゴに入れてください');
       else scanNote('品名と金額を確認して、カゴに入れてください');
     }catch(e){
       console.error('値札の読み取りに失敗しました', e);
@@ -816,6 +1036,7 @@
 
   budgetInput.addEventListener('input', () => {
     budget = toYen(budgetInput.value);
+    $('expireNote').hidden = true;
     save();
     renderSummary();
   });
@@ -833,11 +1054,47 @@
     update();
   });
 
+  // 最後の操作から設定した時間がたっていたら、予算とカゴを消す
+  function expireIfOld(){
+    if(!prefs.expireHours || (!items.length && !budget)) return;
+    try{
+      // 別の画面で操作していれば、その時刻から数える
+      const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if(data && data.updatedAt > updatedAt && data.updatedAt <= Date.now()) updatedAt = data.updatedAt;
+    }catch(e){ /* この画面の時刻で判断する */ }
+    if(Date.now() - updatedAt < prefs.expireHours * 3600000) return;
+    budget = 0;
+    budgetInput.value = '';
+    items = [];
+    draft = null;
+    if(resetDialog.open) resetDialog.close();
+    update();
+    const span = prefs.expireHours < 48 ? `${prefs.expireHours}時間` : `${prefs.expireHours / 24}日`;
+    $('expireNote').textContent = `最後の操作から${span}以上たったので、前回の予算とカゴを消しました。`;
+    $('expireNote').hidden = false;
+  }
+
+  $('clearBtn').addEventListener('click', clearInputs);
+  $('expireSelect').addEventListener('change', e => {
+    prefs.expireHours = Number(e.target.value);
+    savePrefs();
+    save(); // 設定を変えた直後に消えないよう、いまから数え直す
+  });
+
   load();
   buildQtyOptions(itemQty, 1);
+  buildCategoryOptions(itemCategory, '');
+  addTax = bindTax($('addForm'), itemPrice, itemCategory, { tax: prefs.tax, rate: 8 }, change => {
+    if(change.tax){ prefs.tax = change.tax; savePrefs(); }
+  });
+  $('expireSelect').value = String(prefs.expireHours);
   if(budget) budgetInput.value = budget;
   renderItems();
   renderSummary();
+  expireIfOld();
+  setInterval(expireIfOld, 60000);
+  document.addEventListener('visibilitychange', () => { if(!document.hidden) expireIfOld(); });
+  window.addEventListener('pageshow', expireIfOld);
 
   if('serviceWorker' in navigator && location.protocol !== 'file:'){
     navigator.serviceWorker.register('sw.js').catch(err => console.error('オフライン対応の準備に失敗しました', err));

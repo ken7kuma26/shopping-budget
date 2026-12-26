@@ -1,7 +1,7 @@
 // 保存済みの画面をすぐ表示し、裏で新しい版を取りに行く。
 // 更新した内容は、次にアプリを開いたときに反映される。
 const PREFIX = 'shopping-budget-';
-const CACHE = PREFIX + 'v2';
+const CACHE = PREFIX + 'v3';
 const FILES = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   // 値札の読み取りに使う小さなファイル。大きなデータは初めて使うときに ocr/worker.js が保存する
   'ocr/price-tag.js', 'ocr/worker.js', 'ocr/chars.json', 'ocr/ort.wasm.min.mjs', 'ocr/ort-wasm-simd-threaded.mjs'];
