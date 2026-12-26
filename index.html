@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>買い物予算</title>
+<meta name="theme-color" content="#2b2823">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="買い物予算">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<style>
+  :root{
+    /* 圏外でも同じ表示になるよう、端末内蔵のフォントだけを使う */
+    --sans: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", sans-serif;
+    --mono: ui-monospace, Menlo, "Roboto Mono", Consolas, monospace;
+    --paper: #f7f4ec;
+    --paper-edge: #ece7d8;
+    --ink: #262420;
+    --ink-soft: #6b6558;
+    --line: #d8d2c0;
+    --ok: #2d6a4f;
+    --warn: #b5651d;
+    --over: #ae2f2f;
+  }
+
+  *{ box-sizing: border-box; }
+
+  body{
+    margin:0;
+    min-height:100vh;
+    background: #2b2823;
+    background-image:
+      radial-gradient(circle at 20% 10%, rgba(255,255,255,0.03), transparent 40%),
+      radial-gradient(circle at 80% 80%, rgba(255,255,255,0.02), transparent 40%);
+    font-family: var(--sans);
+    color: var(--ink);
+    display:flex;
+    justify-content:center;
+    padding: 28px 12px 60px;
+  }
+
+  .receipt{
+    width: 100%;
+    max-width: 400px;
+    background: var(--paper);
+    position: relative;
+    padding: 28px 22px 20px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.35);
+  }
+
+  /* jagged receipt edges */
+  .receipt::before, .receipt::after{
+    content:"";
+    position:absolute;
+    left:0; right:0;
+    height:10px;
+    background:
+      linear-gradient(135deg, var(--paper) 50%, transparent 50%) 0 0/12px 12px repeat-x,
+      linear-gradient(45deg, var(--paper) 50%, transparent 50%) 0 100%/12px 12px repeat-x;
+    background-color: transparent;
+  }
+  .receipt::before{ top:-9px; transform: scaleY(-1); }
+  .receipt::after{ bottom:-9px; }
+
+  .store{
+    text-align:center;
+    font-weight:900;
+    font-size: 20px;
+    letter-spacing: 2px;
+    margin-bottom: 2px;
+  }
+  .store-sub{
+    text-align:center;
+    font-size: 11px;
+    color: var(--ink-soft);
+    letter-spacing: 3px;
+    margin-bottom: 16px;
+  }
+
+  .dashed{
+    border: none;
+    border-top: 1.5px dashed var(--line);
+    margin: 14px 0;
+  }
+
+  .field{
+    margin-bottom: 14px;
+  }
+  .field label{
+    display:block;
+    font-size: 11px;
+    color: var(--ink-soft);
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+  }
+  .field .row{
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .yen-sign{
+    font-family:var(--mono);
+    font-weight:700;
+    font-size: 18px;
+    color: var(--ink-soft);
+  }
+  .qty-sign{
+    font-size: 16px;
+  }
+  input[type=text], input[type=number]{
+    font-family:var(--mono);
+    font-size: 18px;
+    border:none;
+    border-bottom: 1.5px solid var(--ink);
+    background: transparent;
+    padding: 4px 2px;
+    width: 100%;
+    color: var(--ink);
+  }
+  input[type=text]:focus, input[type=number]:focus{
+    outline:none;
+    border-bottom: 1.5px solid var(--ok);
+  }
+  input#itemName{ font-family:var(--sans); font-size:16px; }
+
+  select.qty-select{
+    font-family:var(--mono);
+    font-size: 18px;
+    border:none;
+    border-bottom: 1.5px solid var(--ink);
+    background: transparent;
+    padding: 4px 2px;
+    width: 100%;
+    color: var(--ink);
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%236b6558'%3E%3Cpath d='M5.5 7l4.5 5 4.5-5z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 2px center;
+    background-size: 16px;
+  }
+  select.qty-select:focus{
+    outline:none;
+    border-bottom: 1.5px solid var(--ok);
+  }
+
+  .add-btn{
+    width:100%;
+    margin-top: 6px;
+    padding: 10px;
+    background: var(--ink);
+    color: var(--paper);
+    border: none;
+    font-family:var(--sans);
+    font-weight:700;
+    font-size: 14px;
+    letter-spacing: 2px;
+    cursor:pointer;
+    transition: opacity .15s;
+  }
+  .add-btn:active{ opacity:0.7; }
+
+  .items{
+    margin: 4px 0;
+    font-family:var(--mono);
+    font-size: 13.5px;
+  }
+  .item-row{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding: 6px 0;
+    gap: 6px;
+  }
+  .item-name{
+    font-family:var(--sans);
+    font-size: 13.5px;
+    flex:1;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .item-qty{
+    font-family:var(--mono);
+    font-size: 11px;
+    color: var(--ink-soft);
+  }
+  .item-price{ white-space:nowrap; }
+  .item-del{
+    background:none;
+    border:none;
+    color: var(--ink-soft);
+    font-size: 15px;
+    cursor:pointer;
+    line-height:1;
+    padding: 0 2px;
+  }
+  .item-del:hover{ color: var(--over); }
+  .item-edit{
+    background:none;
+    border:none;
+    color: var(--ink-soft);
+    font-size: 14px;
+    cursor:pointer;
+    line-height:1;
+    padding: 0 2px;
+  }
+  .item-edit:hover{ color: var(--ok); }
+
+  .edit-row{
+    padding: 8px 0;
+    border-top: 1px dashed var(--line);
+    border-bottom: 1px dashed var(--line);
+    margin: 4px 0;
+  }
+  .edit-row .field{ margin-bottom: 8px; }
+  .edit-row .field label{ font-size: 10px; }
+  .edit-actions{
+    display:flex;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .edit-actions button{
+    flex:1;
+    padding: 8px;
+    border:none;
+    font-family:var(--sans);
+    font-weight:700;
+    font-size: 12.5px;
+    letter-spacing: 1px;
+    cursor:pointer;
+  }
+  .edit-save{ background: var(--ink); color: var(--paper); }
+  .edit-cancel{ background: transparent; color: var(--ink-soft); border: 1px solid var(--line) !important; }
+
+  .empty-note{
+    text-align:center;
+    color: var(--ink-soft);
+    font-size: 12.5px;
+    padding: 10px 0;
+  }
+
+  .summary-line{
+    display:flex;
+    justify-content:space-between;
+    font-family:var(--mono);
+    font-size: 14px;
+    padding: 5px 0;
+  }
+  .summary-line.total{
+    font-weight:700;
+    font-size: 15px;
+    border-top: 1.5px dashed var(--line);
+    margin-top: 6px;
+    padding-top: 10px;
+  }
+
+  .remaining-block{
+    text-align:center;
+    margin: 18px 0 6px;
+  }
+  .remaining-label{
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: var(--ink-soft);
+    margin-bottom: 4px;
+  }
+  .remaining-value{
+    font-family:var(--mono);
+    font-weight:700;
+    font-size: 34px;
+    transition: color .2s;
+  }
+  .remaining-value.ok{ color: var(--ok); }
+  .remaining-value.warn{ color: var(--warn); }
+  .remaining-value.over{ color: var(--over); }
+
+  .bar{
+    height: 8px;
+    background: #e6e1d2;
+    margin-top: 10px;
+    overflow:hidden;
+  }
+  .bar-fill{
+    height:100%;
+    transition: width .25s ease, background .2s;
+  }
+  .bar-fill.ok{ background: var(--ok); }
+  .bar-fill.warn{ background: var(--warn); }
+  .bar-fill.over{ background: var(--over); }
+
+  .barcode{
+    margin-top: 22px;
+    height: 40px;
+    background-image: repeating-linear-gradient(
+      90deg, var(--ink) 0 2px, transparent 2px 4px, var(--ink) 4px 5px, transparent 5px 9px
+    );
+    opacity:0.85;
+  }
+  .thanks{
+    text-align:center;
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: var(--ink-soft);
+    margin-top: 8px;
+  }
+
+  .reset-link{
+    display:block;
+    text-align:center;
+    margin-top: 16px;
+    font-size: 12px;
+    color: var(--ink-soft);
+    text-decoration: underline;
+    cursor:pointer;
+    background:none;
+    border:none;
+  }
+
+  .remaining-block{
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--paper);
+    margin: 0 -22px 14px;
+    padding: 10px 22px 12px;
+    border-bottom: 1.5px dashed var(--line);
+  }
+  .item-name{ min-width:0; overflow-wrap:anywhere; }
+  .item-qty{ display:block; }
+  .item-edit, .item-del{ min-width:40px; min-height:40px; font-size:18px; }
+  .edit-row .edit-name{ font-family: var(--sans); font-size:16px; }
+  .edit-row .field label{ font-size:11px; }
+  .edit-actions button{ min-height:44px; }
+  .add-btn{ min-height:48px; }
+  .reset-link{ margin-left:auto; margin-right:auto; min-height:44px; }
+  button{ touch-action: manipulation; }
+  button:focus-visible{ outline: 2px solid var(--ok); outline-offset: 2px; }
+  .save-note{ font-size:12px; color:var(--over); text-align:center; }
+
+  /* キーボードに隠れないよう、画面上部の残り予算のすぐ下に出す */
+  .toast{
+    position:absolute;
+    top: calc(100% + 8px);
+    left: 22px;
+    right: 22px;
+    padding: 12px 14px;
+    background: var(--ok);
+    color: var(--paper);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    box-shadow: 0 6px 16px rgba(0,0,0,.25);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+  .toast.show{ opacity: 1; }
+
+  dialog{
+    width: min(320px, calc(100% - 40px));
+    border:none;
+    padding: 22px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+  }
+  dialog::backdrop{ background: rgba(0,0,0,.55); }
+  dialog p{ margin:0 0 16px; font-size:15px; line-height:1.6; }
+</style>
+</head>
+<body>
+
+<div class="receipt">
+  <div class="store">SHOPPING BUDGET</div>
+  <div class="store-sub">お買い物 予算計算</div>
+
+  <div class="remaining-block">
+    <div class="remaining-label">残り予算</div>
+    <div class="remaining-value ok" id="remainingValue">¥0</div>
+    <div class="bar"><div class="bar-fill ok" id="barFill" style="width:0%"></div></div>
+    <div class="toast" id="toast" role="status"></div>
+  </div>
+
+  <div class="field">
+    <label for="budgetInput">予算</label>
+    <div class="row">
+      <span class="yen-sign">¥</span>
+      <input type="text" id="budgetInput" placeholder="例: 5000" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+    </div>
+  </div>
+
+  <hr class="dashed">
+
+  <div class="field">
+    <label for="itemName">カゴに追加</label>
+    <div class="row" style="margin-bottom:8px;">
+      <input type="text" id="itemName" placeholder="品名（任意）" autocomplete="off">
+    </div>
+    <div class="row" style="margin-bottom:8px;">
+      <span class="yen-sign">¥</span>
+      <input type="text" id="itemPrice" placeholder="金額（1個あたり）" aria-label="金額（1個あたり）" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+    </div>
+    <div class="row">
+      <span class="yen-sign qty-sign">×</span>
+      <select id="itemQty" class="qty-select" aria-label="個数"></select>
+    </div>
+  </div>
+  <button type="button" class="add-btn" id="addBtn">カゴに入れる ＋</button>
+
+  <hr class="dashed">
+
+  <div class="items" id="itemsList"></div>
+  <div class="empty-note" id="emptyNote">まだ何もカゴに入っていません</div>
+
+  <div class="summary-line total">
+    <span>合計</span>
+    <span id="totalValue">¥0</span>
+  </div>
+  <p class="save-note" id="saveNote" hidden>この端末では保存できません。ページを閉じると内容が消えます。</p>
+
+  <button type="button" class="reset-link" id="resetBtn">カゴをすべて空にする</button>
+
+  <div class="barcode"></div>
+  <div class="thanks">THANK YOU FOR SHOPPING</div>
+</div>
+
+<dialog id="resetDialog" aria-labelledby="resetText">
+  <p id="resetText"></p>
+  <div class="edit-actions">
+    <button type="button" class="edit-save" id="resetYes">空にする</button>
+    <button type="button" class="edit-cancel" id="resetNo">キャンセル</button>
+  </div>
+</dialog>
+
+<script>
+  const STORAGE_KEY = 'shopping-budget-v1';
+  const MAX_QTY = 20;
+  const $ = id => document.getElementById(id);
+
+  const budgetInput = $('budgetInput');
+  const itemName = $('itemName');
+  const itemPrice = $('itemPrice');
+  const itemQty = $('itemQty');
+  const addBtn = $('addBtn');
+  const itemsList = $('itemsList');
+
+  let budget = 0;
+  let items = [];   // {id, name, price, qty}
+  let nextId = 1;
+  let draft = null; // 編集中の入力内容 {id, name, price, qty}
+
+  function yen(n){
+    return '¥' + n.toLocaleString('ja-JP');
+  }
+
+  // 全角数字やカンマを受け付け、整数の円にする。読めなければ0
+  function toYen(str){
+    const s = str
+      .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+      .replace(/[,，、¥￥円\s]/g, '');
+    return /^\d+(\.\d+)?$/.test(s) ? Math.round(Number(s)) : 0;
+  }
+
+  function load(){
+    try{
+      const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if(!data) return;
+      if(data.budget > 0) budget = Math.round(data.budget);
+      if(Array.isArray(data.items)){
+        items = data.items
+          .filter(it => it && it.price > 0 && it.qty >= 1 && it.qty <= MAX_QTY)
+          .map(it => ({ id: nextId++, name: String(it.name), price: Math.round(it.price), qty: Math.round(it.qty) }));
+      }
+    }catch(e){ /* 壊れたデータは無視して空の状態から始める */ }
+  }
+
+  function save(){
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ budget, items }));
+      $('saveNote').hidden = true;
+    }catch(e){
+      $('saveNote').hidden = false;
+    }
+  }
+
+  function buildQtyOptions(select, selected){
+    for(let i = 1; i <= MAX_QTY; i++){
+      select.add(new Option(i, i, i === selected, i === selected));
+    }
+  }
+
+  function flagError(input){
+    input.style.borderBottomColor = 'var(--over)';
+    input.focus();
+    setTimeout(() => { input.style.borderBottomColor = ''; }, 800);
+  }
+
+  function el(tag, className, text){
+    const node = document.createElement(tag);
+    node.className = className;
+    if(text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function iconButton(className, mark, label, onClick){
+    const btn = el('button', className, mark);
+    btn.type = 'button';
+    btn.setAttribute('aria-label', label);
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function itemRow(it){
+    const row = el('div', 'item-row');
+    const name = el('span', 'item-name', it.name);
+    if(it.qty > 1) name.append(el('span', 'item-qty', `${yen(it.price)} × ${it.qty}`));
+    row.append(
+      name,
+      el('span', 'item-price', yen(it.price * it.qty)),
+      iconButton('item-edit', '✎', `${it.name}を編集`, () => {
+        draft = { id: it.id, name: it.name, price: String(it.price), qty: it.qty };
+        renderItems();
+      }),
+      iconButton('item-del', '✕', `${it.name}を削除`, () => {
+        items = items.filter(x => x.id !== it.id);
+        update();
+      })
+    );
+    return row;
+  }
+
+  function editRow(it){
+    const row = el('div', 'edit-row');
+    row.innerHTML = `
+      <div class="field">
+        <label for="editName">品名</label>
+        <input type="text" class="edit-name" id="editName" autocomplete="off">
+      </div>
+      <div class="row" style="gap:12px;">
+        <div class="field" style="flex:1;">
+          <label for="editPrice">金額（1個あたり）</label>
+          <div class="row"><span class="yen-sign">¥</span><input type="text" class="edit-price" id="editPrice" inputmode="numeric" pattern="[0-9]*" autocomplete="off"></div>
+        </div>
+        <div class="field" style="flex:1;">
+          <label for="editQty">個数</label>
+          <div class="row"><span class="yen-sign qty-sign">×</span><select class="edit-qty qty-select" id="editQty"></select></div>
+        </div>
+      </div>
+      <div class="edit-actions">
+        <button type="button" class="edit-save">保存</button>
+        <button type="button" class="edit-cancel">キャンセル</button>
+      </div>`;
+    const name = row.querySelector('.edit-name');
+    const price = row.querySelector('.edit-price');
+    const qty = row.querySelector('.edit-qty');
+    name.value = draft.name;
+    price.value = draft.price;
+    buildQtyOptions(qty, draft.qty);
+
+    // 編集中に他の商品を追加・削除しても入力が消えないよう控えておく
+    row.addEventListener('input', () => {
+      draft = { id: it.id, name: name.value, price: price.value, qty: Number(qty.value) };
+    });
+    row.querySelector('.edit-save').addEventListener('click', () => {
+      const newPrice = toYen(price.value);
+      if(!newPrice){ flagError(price); return; }
+      it.name = name.value.trim() || it.name;
+      it.price = newPrice;
+      it.qty = Number(qty.value);
+      draft = null;
+      update();
+    });
+    row.querySelector('.edit-cancel').addEventListener('click', () => {
+      draft = null;
+      renderItems();
+    });
+    return row;
+  }
+
+  function renderItems(){
+    itemsList.replaceChildren(...items.map(it => draft && draft.id === it.id ? editRow(it) : itemRow(it)));
+    $('emptyNote').style.display = items.length ? 'none' : 'block';
+    $('resetBtn').style.display = items.length ? 'block' : 'none';
+  }
+
+  function renderSummary(){
+    const total = items.reduce((sum, it) => sum + it.price * it.qty, 0);
+    const remaining = budget - total;
+    const ratio = budget > 0 ? total / budget : (total > 0 ? 1 : 0);
+    const state = remaining < 0 ? 'over' : ratio >= 0.8 ? 'warn' : 'ok';
+
+    $('totalValue').textContent = yen(total);
+    $('remainingValue').textContent = (remaining < 0 ? '－' : '') + yen(Math.abs(remaining));
+    $('remainingValue').className = 'remaining-value ' + state;
+    $('barFill').className = 'bar-fill ' + state;
+    $('barFill').style.width = Math.min(ratio * 100, 100) + '%';
+  }
+
+  function update(){
+    save();
+    renderItems();
+    renderSummary();
+  }
+
+  let toastTimer;
+  function showToast(message){
+    const toast = $('toast');
+    toast.textContent = message;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 2000);
+  }
+
+  function addItem(){
+    const price = toYen(itemPrice.value);
+    if(!price){ flagError(itemPrice); return; }
+    const name = itemName.value.trim() || `商品 ${items.length + 1}`;
+    items.push({
+      id: nextId++,
+      name,
+      price,
+      qty: Number(itemQty.value)
+    });
+    itemName.value = '';
+    itemPrice.value = '';
+    itemQty.value = '1';
+    update();
+    showToast(`${name}が追加されました`);
+  }
+
+  // iOSではキーボードが出ている間のタップがclickにならないことがあるため、
+  // 指を離した時点でも追加する。スクロールで触れただけの場合は無視する
+  let touchStart = null;
+  addBtn.addEventListener('touchstart', e => {
+    touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  addBtn.addEventListener('touchend', e => {
+    const t = e.changedTouches[0];
+    if(!touchStart || !e.cancelable || Math.hypot(t.clientX - touchStart.x, t.clientY - touchStart.y) > 10) return;
+    e.preventDefault(); // 続けてclickが発生して二重に追加されるのを防ぐ
+    addItem();
+  });
+  addBtn.addEventListener('click', addItem);
+
+  // 日本語変換を確定するEnterでは移動しない
+  const onEnter = (input, action) => input.addEventListener('keydown', e => {
+    if(e.key === 'Enter' && !e.isComposing) action();
+  });
+  onEnter(itemName, () => itemPrice.focus());
+  onEnter(itemPrice, addItem);
+
+  budgetInput.addEventListener('input', () => {
+    budget = toYen(budgetInput.value);
+    save();
+    renderSummary();
+  });
+
+  const resetDialog = $('resetDialog');
+  $('resetBtn').addEventListener('click', () => {
+    $('resetText').textContent = `カゴの${items.length}件をすべて消します。予算の金額は残ります。`;
+    resetDialog.showModal();
+  });
+  $('resetNo').addEventListener('click', () => resetDialog.close());
+  $('resetYes').addEventListener('click', () => {
+    items = [];
+    draft = null;
+    resetDialog.close();
+    update();
+  });
+
+  load();
+  buildQtyOptions(itemQty, 1);
+  if(budget) budgetInput.value = budget;
+  renderItems();
+  renderSummary();
+
+  if('serviceWorker' in navigator && location.protocol !== 'file:'){
+    navigator.serviceWorker.register('sw.js').catch(err => console.error('オフライン対応の準備に失敗しました', err));
+  }
+</script>
+
+</body>
+</html>
