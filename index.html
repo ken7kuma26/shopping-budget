@@ -353,6 +353,7 @@
     font-size:14px;
     letter-spacing:2px;
   }
+  .export-btn{ margin-top:14px; }
   .scan-btn:disabled{ opacity:.45; }
   .scan-note{ margin:6px 0 0; font-size:12px; line-height:1.5; color: var(--ink-soft); }
   .scan-note.error{ color: var(--over); }
@@ -527,6 +528,7 @@
   </div>
   <p class="save-note" id="saveNote" hidden>この端末では保存できません。ページを閉じると内容が消えます。</p>
 
+  <button type="button" class="scan-btn export-btn" id="exportBtn">リストを保存（.md）</button>
   <button type="button" class="reset-link" id="resetBtn">カゴをすべて空にする</button>
   <div class="expire">
     <label for="expireSelect">最後の操作から</label>
@@ -556,10 +558,10 @@
   const STORAGE_KEY = 'shopping-budget-v1';
   const PREFS_KEY = 'shopping-budget-prefs-v1';
   const MAX_QTY = 20;
-  // 税率は、税抜で入力したときの初期値に使う(お酒は食品売り場にあっても10%)
+  // 税率は、税抜で入力したときの初期値に使う(お酒と店内での飲食は、食品でも10%)
   const CATEGORIES = [
     ['食品', 8, ['野菜・果物', '精肉', '鮮魚', '卵・乳製品', '米・パン・麺', '惣菜・冷凍食品', '調味料', 'お菓子', '飲み物', 'その他の食品']],
-    ['お酒', 10, ['お酒']],
+    ['お酒・イートイン', 10, ['お酒', 'イートイン']],
     ['非食品', 10, ['日用品', '洗面・化粧品', 'ペット用品', '衣類', 'その他の非食品']]
   ];
   const CATEGORY_RATE = new Map(CATEGORIES.flatMap(([, rate, names]) => names.map(n => [n, rate])));
@@ -789,6 +791,7 @@
     itemsList.replaceChildren(...items.map(it => draft && draft.id === it.id ? editRow(it) : itemRow(it)));
     $('emptyNote').style.display = items.length ? 'none' : 'block';
     $('resetBtn').style.display = items.length ? 'block' : 'none';
+    $('exportBtn').style.display = items.length ? 'block' : 'none';
   }
 
   function renderSummary(){
@@ -1053,6 +1056,60 @@
     resetDialog.close();
     update();
   });
+
+  // ---- カゴの中身をMarkdownで書き出す ----
+  const signedYen = n => (n < 0 ? '-' : '') + yen(Math.abs(n));
+
+  function buildMarkdown(now){
+    // 品名の記号で表や書式が崩れないようにする
+    const safe = text => text.replace(/\s+/g, ' ').replace(/[\\`*_~|<>\[\]]/g, '\\$&');
+    const subtotal = it => unitPrice(it) * it.qty;
+    const total = items.reduce((sum, it) => sum + subtotal(it), 0);
+    const lines = [
+      '# 買い物リスト', '',
+      `- 日時: ${now.toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'short' })}`,
+      `- 合計: ${yen(total)}（${items.reduce((sum, it) => sum + it.qty, 0)}点）`
+    ];
+    if(budget) lines.push(`- 予算: ${yen(budget)}`, `- 残り: ${signedYen(budget - total)}`);
+    lines.push('', '| 品名 | カテゴリ | 単価（税込） | 個数 | 小計 |', '| --- | --- | ---: | ---: | ---: |');
+    for(const it of items){
+      lines.push(`| ${safe(it.name)} | ${it.category} | ${yen(unitPrice(it))} | ${it.qty} | ${yen(subtotal(it))} |`);
+    }
+    if(items.some(it => it.category)){
+      lines.push('', '## カテゴリ別', '', '| カテゴリ | 小計 |', '| --- | ---: |');
+      for(const c of [...CATEGORY_RATE.keys(), '']){
+        const list = items.filter(it => it.category === c);
+        if(list.length) lines.push(`| ${c || '未分類'} | ${yen(list.reduce((sum, it) => sum + subtotal(it), 0))} |`);
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  async function exportList(){
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const name = `買い物リスト_${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.md`;
+    const file = new File([buildMarkdown(now)], name, { type: 'text/markdown' });
+    // iPhoneのホーム画面アプリはダウンロードが不安定なので、共有画面から保存先を選んでもらう
+    const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    if(isIOS && navigator.canShare && navigator.canShare({ files: [file] })){
+      try{
+        await navigator.share({ files: [file] });
+        return;
+      }catch(e){
+        if(e.name === 'AbortError') return; // 共有画面を閉じただけ
+      }
+    }
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    showToast('リストを保存しました');
+  }
+  $('exportBtn').addEventListener('click', exportList);
 
   // 最後の操作から設定した時間がたっていたら、予算とカゴを消す
   function expireIfOld(){
