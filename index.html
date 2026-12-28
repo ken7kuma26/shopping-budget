@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>買い物予算</title>
+<title>買い物予算管理ツール</title>
 <meta name="theme-color" content="#2b2823">
 <meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -353,7 +353,9 @@
     font-size:14px;
     letter-spacing:2px;
   }
-  .export-btn{ margin-top:14px; }
+  .scan-actions{ display:flex; gap:8px; }
+  .scan-actions .scan-btn{ flex:1; letter-spacing:1px; }
+  .export-actions{ margin-top:14px; }
   .scan-btn:disabled{ opacity:.45; }
   .scan-note{ margin:6px 0 0; font-size:12px; line-height:1.5; color: var(--ink-soft); }
   .scan-note.error{ color: var(--over); }
@@ -448,6 +450,23 @@
     font-family: var(--sans);
   }
   dialog::backdrop{ background: rgba(0,0,0,.55); }
+  dialog h2{ margin:0 0 14px; font-size:16px; outline:none; }
+  #exportShop{ font-family:var(--sans); font-size:16px; }
+  #exportMemo{
+    display:block;
+    width:100%;
+    min-height:76px;
+    padding:8px;
+    border:1.5px solid var(--ink);
+    border-radius:0;
+    background:transparent;
+    color: var(--ink);
+    font-family:var(--sans);
+    font-size:16px;
+    line-height:1.5;
+    resize:vertical;
+  }
+  #exportMemo:focus{ outline:none; border-color: var(--ok); }
   dialog p{ margin:0 0 16px; font-size:15px; line-height:1.6; }
 </style>
 </head>
@@ -479,8 +498,12 @@
   <div class="field" id="addForm">
     <label for="itemName">カゴに追加</label>
     <div class="scan" id="scan" hidden>
-      <button type="button" class="scan-btn" id="scanBtn">値札を撮る</button>
+      <div class="scan-actions">
+        <button type="button" class="scan-btn" id="pickBtn">写真から選ぶ</button>
+        <button type="button" class="scan-btn" id="scanBtn">値札を撮る</button>
+      </div>
       <input type="file" id="scanFile" accept="image/*" capture="environment" hidden>
+      <input type="file" id="pickFile" accept="image/*" hidden>
       <p class="scan-note" id="scanNote" role="status"></p>
     </div>
     <div class="row" style="margin-bottom:8px;">
@@ -528,7 +551,10 @@
   </div>
   <p class="save-note" id="saveNote" hidden>この端末では保存できません。ページを閉じると内容が消えます。</p>
 
-  <button type="button" class="scan-btn export-btn" id="exportBtn">リストを保存（.md）</button>
+  <div class="scan-actions export-actions" id="exportActions">
+    <button type="button" class="scan-btn" id="exportCsvBtn">CSVで保存</button>
+    <button type="button" class="scan-btn" id="exportImageBtn">画像で保存</button>
+  </div>
   <button type="button" class="reset-link" id="resetBtn">カゴをすべて空にする</button>
   <div class="expire">
     <label for="expireSelect">最後の操作から</label>
@@ -545,6 +571,24 @@
   <div class="barcode"></div>
   <div class="thanks">THANK YOU FOR SHOPPING</div>
 </div>
+
+<dialog id="exportDialog" aria-labelledby="exportTitle">
+  <form id="exportForm" autocomplete="off">
+    <h2 id="exportTitle" tabindex="-1" autofocus></h2>
+    <div class="field">
+      <label for="exportShop">購入店舗など（任意）</label>
+      <input type="text" id="exportShop" maxlength="60" placeholder="例: 〇〇スーパー 駅前店">
+    </div>
+    <div class="field">
+      <label for="exportMemo">メモ（任意）</label>
+      <textarea id="exportMemo" maxlength="300" rows="3"></textarea>
+    </div>
+    <div class="edit-actions">
+      <button type="submit" class="edit-save">保存する</button>
+      <button type="button" class="edit-cancel" id="exportCancel">キャンセル</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="resetDialog" aria-labelledby="resetText">
   <p id="resetText"></p>
@@ -578,6 +622,7 @@
   let items = [];   // {id, name, price, qty, category, tax, rate} priceは入力したままの額
   let nextId = 1;
   let draft = null; // 編集中の入力内容(itemsと同じ形で、priceは文字列)
+  let shop = '', memo = ''; // 書き出すときに添える、購入店舗とメモ
   let updatedAt = Date.now();
   let prefs = { tax: 'in', expireHours: 24 };
 
@@ -617,6 +662,8 @@
           .map(it => ({ id: nextId++, name: String(it.name), price: Math.round(it.price), qty: Math.round(it.qty),
             category: CATEGORY_RATE.has(it.category) ? it.category : '', tax: it.tax === 'ex' ? 'ex' : 'in', rate: it.rate === 10 ? 10 : 8 }));
       }
+      if(typeof data.shop === 'string') shop = data.shop;
+      if(typeof data.memo === 'string') memo = data.memo;
       if(!dated) save();
     }catch(e){ /* 壊れたデータは無視して空の状態から始める */ }
   }
@@ -624,7 +671,7 @@
   function save(){
     updatedAt = Date.now();
     try{
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ budget, items, updatedAt }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ budget, items, shop, memo, updatedAt }));
       $('saveNote').hidden = true;
     }catch(e){
       $('saveNote').hidden = false;
@@ -791,7 +838,7 @@
     itemsList.replaceChildren(...items.map(it => draft && draft.id === it.id ? editRow(it) : itemRow(it)));
     $('emptyNote').style.display = items.length ? 'none' : 'block';
     $('resetBtn').style.display = items.length ? 'block' : 'none';
-    $('exportBtn').style.display = items.length ? 'block' : 'none';
+    $('exportActions').style.display = items.length ? 'flex' : 'none';
   }
 
   function renderSummary(){
@@ -809,6 +856,7 @@
 
   function update(){
     $('expireNote').hidden = true;
+    if(!items.length) shop = memo = ''; // 次の買い物に前回の店名を持ち越さない
     save();
     renderItems();
     renderSummary();
@@ -858,6 +906,8 @@
   const SCAN_READY_KEY = 'price-tag-ready-v1';
   const scanBtn = $('scanBtn');
   const scanFile = $('scanFile');
+  const pickBtn = $('pickBtn');
+  const pickFile = $('pickFile');
   let scanWorker = null;
   let scanTimer;
   let scanId = 0;
@@ -934,7 +984,8 @@
     try{
       const img = new Image();
       img.src = url;
-      await img.decode();
+      // HEICなど、端末のブラウザが開けない形式
+      await img.decode().catch(() => { throw Object.assign(new Error('画像を開けません'), { unreadable: true }); });
       const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
@@ -966,7 +1017,7 @@
   async function scanPhoto(file){
     clearScan();
     const id = ++scanId;
-    scanBtn.disabled = true;
+    scanBtn.disabled = pickBtn.disabled = true;
     scanNote('読み取っています…');
     try{
       const [{ readPriceTag, applyDiscount }, image] = await Promise.all([import('./ocr/price-tag.js'), photoPixels(file)]);
@@ -987,30 +1038,33 @@
       showChips($('nameChips'), itemName, names.map(n => ({ value: n, text: n })));
       showChips($('priceChips'), itemPrice, prices.map(p => ({ value: String(p.value), tax: taxOf(p.tax), text: `${p.label} ${yen(p.value)}`.trim() })));
 
-      if(!prices.length) scanNote('金額を読み取れませんでした。値札だけが大きく写るように撮り直すか、金額を入力してください', true);
+      if(!prices.length) scanNote('金額を読み取れませんでした。値札だけが大きく写った写真で試すか、金額を入力してください', true);
       else if(discount) scanNote(`値下げ（${discount.label}）を反映した金額です。品名と金額を確認して、カゴに入れてください`);
       else if(prices[0].tax === '税抜') scanNote('税抜の金額なので、消費税を足して計算します。税率を確認して、カゴに入れてください');
       else scanNote('品名と金額を確認して、カゴに入れてください');
     }catch(e){
       console.error('値札の読み取りに失敗しました', e);
       stopScanWorker();
-      scanNote(!scanReady() || !navigator.onLine
-        ? '読み取り用のデータを読み込めませんでした。電波のよい場所でもう一度撮ってください'
-        : '読み取れませんでした。もう一度撮るか、手で入力してください', true);
+      scanNote(e.unreadable ? 'この写真は開けませんでした。別の写真を選ぶか、JPEG形式にして試してください'
+        : !scanReady() || !navigator.onLine
+        ? '読み取り用のデータを読み込めませんでした。電波のよい場所でもう一度試してください'
+        : '読み取れませんでした。別の写真で試すか、手で入力してください', true);
     }finally{
-      scanBtn.disabled = false;
+      scanBtn.disabled = pickBtn.disabled = false;
       // 使っていない間はメモリを空ける
       clearTimeout(scanTimer);
       scanTimer = setTimeout(stopScanWorker, 60000);
     }
   }
 
-  scanBtn.addEventListener('click', () => scanFile.click());
-  scanFile.addEventListener('change', () => {
-    const file = scanFile.files[0];
-    scanFile.value = ''; // 同じ写真を選び直しても反応するように
-    if(file) scanPhoto(file);
-  });
+  for(const [button, input] of [[scanBtn, scanFile], [pickBtn, pickFile]]){
+    button.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => {
+      const file = input.files[0];
+      input.value = ''; // 同じ写真を選び直しても反応するように
+      if(file) scanPhoto(file);
+    });
+  }
   if('DecompressionStream' in window && 'Worker' in window && location.protocol !== 'file:'){
     $('scan').hidden = false;
     scanNote(idleNote());
@@ -1057,39 +1111,141 @@
     update();
   });
 
-  // ---- カゴの中身をMarkdownで書き出す ----
+  // ---- カゴの中身を画像とCSVで書き出す ----
   const signedYen = n => (n < 0 ? '-' : '') + yen(Math.abs(n));
+  const subtotal = it => unitPrice(it) * it.qty;
+  const pad2 = n => String(n).padStart(2, '0');
 
-  function buildMarkdown(now){
-    // 品名の記号で表や書式が崩れないようにする
-    const safe = text => text.replace(/\s+/g, ' ').replace(/[\\`*_~|<>\[\]]/g, '\\$&');
-    const subtotal = it => unitPrice(it) * it.qty;
-    const total = items.reduce((sum, it) => sum + subtotal(it), 0);
-    const lines = [
-      '# 買い物リスト', '',
-      `- 日時: ${now.toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'short' })}`,
-      `- 合計: ${yen(total)}（${items.reduce((sum, it) => sum + it.qty, 0)}点）`
-    ];
-    if(budget) lines.push(`- 予算: ${yen(budget)}`, `- 残り: ${signedYen(budget - total)}`);
-    lines.push('', '| 品名 | カテゴリ | 単価（税込） | 個数 | 小計 |', '| --- | --- | ---: | ---: | ---: |');
+  // Excelで集計しやすいよう、1商品1行にして合計行は入れない
+  function buildCsv(now){
+    const date = `${now.getFullYear()}/${pad2(now.getMonth() + 1)}/${pad2(now.getDate())}`;
+    const cell = value => {
+      let text = String(value);
+      // 「=」などで始まる品名を、Excelが数式として扱わないようにする
+      if(typeof value === 'string' && /^[=+\-@]/.test(text)) text = `'${text}`;
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const rows = [['日付', '購入店舗', '品名', 'カテゴリ', '単価（税込）', '個数', '小計（税込）', '入力した金額', '税込・税抜', '税率（%）', 'メモ']];
     for(const it of items){
-      lines.push(`| ${safe(it.name)} | ${it.category} | ${yen(unitPrice(it))} | ${it.qty} | ${yen(subtotal(it))} |`);
+      rows.push([date, shop.trim(), it.name, it.category, unitPrice(it), it.qty, subtotal(it),
+        it.price, it.tax === 'ex' ? '税抜' : '税込', it.tax === 'ex' ? it.rate : '', memo.trim()]);
     }
-    if(items.some(it => it.category)){
-      lines.push('', '## カテゴリ別', '', '| カテゴリ | 小計 |', '| --- | ---: |');
-      for(const c of [...CATEGORY_RATE.keys(), '']){
-        const list = items.filter(it => it.category === c);
-        if(list.length) lines.push(`| ${c || '未分類'} | ${yen(list.reduce((sum, it) => sum + subtotal(it), 0))} |`);
-      }
-    }
-    return lines.join('\n') + '\n';
+    // 先頭のBOMは、Excelで日本語が文字化けしないためのもの
+    return '\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
   }
 
-  async function exportList(){
-    const now = new Date();
-    const pad = n => String(n).padStart(2, '0');
-    const name = `買い物リスト_${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.md`;
-    const file = new File([buildMarkdown(now)], name, { type: 'text/markdown' });
+  // レシート風の1枚の画像にする
+  function drawReceipt(now){
+    const css = getComputedStyle(document.documentElement);
+    const color = name => css.getPropertyValue(name).trim();
+    const sans = color('--sans'), mono = color('--mono');
+    const W = 375, X = 28, R = W - X;
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const wrap = (text, font, max) => {
+      ctx.font = font;
+      const lines = [''];
+      for(const ch of text.replace(/\s+/g, ' ')){
+        if(lines.at(-1) && ctx.measureText(lines.at(-1) + ch).width > max) lines.push('');
+        lines[lines.length - 1] += ch;
+      }
+      return lines;
+    };
+    // 1回目は高さを測るだけ、2回目に実際に描く
+    const layout = draw => {
+      let y = 0;
+      const text = (str, font, fill, align = 'left') => {
+        if(!draw) return;
+        ctx.font = font;
+        ctx.fillStyle = fill;
+        ctx.textAlign = align;
+        ctx.fillText(str, align === 'left' ? X : align === 'right' ? R : W / 2, y);
+      };
+      const rule = () => {
+        y += 14;
+        if(draw){
+          ctx.strokeStyle = color('--line');
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(X, y);
+          ctx.lineTo(R, y);
+          ctx.stroke();
+        }
+        y += 8;
+      };
+      const pair = (label, value, size, fill) => {
+        y += size + 10;
+        text(label, `700 ${size - 2}px ${sans}`, color('--ink'));
+        text(value, `700 ${size}px ${mono}`, fill, 'right');
+      };
+
+      y += 46;
+      text('お買い物記録', `800 22px ${sans}`, color('--ink'), 'center');
+      y += 24;
+      text(now.toLocaleString('ja-JP', { dateStyle: 'long', timeStyle: 'short' }), `12px ${sans}`, color('--ink-soft'), 'center');
+      if(shop.trim()){
+        const font = `700 15px ${sans}`;
+        y += 6;
+        for(const line of wrap(shop.trim(), font, R - X)){
+          y += 21;
+          text(line, font, color('--ink'), 'center');
+        }
+      }
+      rule();
+      for(const it of items){
+        const font = `15px ${sans}`;
+        wrap(it.name, font, 215).forEach((line, i) => {
+          y += i ? 20 : 24;
+          text(line, font, color('--ink'));
+          if(!i) text(yen(subtotal(it)), `15px ${mono}`, color('--ink'), 'right');
+        });
+        const detail = [it.category, it.qty > 1 ? `${yen(unitPrice(it))} × ${it.qty}` : ''].filter(Boolean).join(' / ');
+        if(detail){
+          y += 17;
+          text(detail, `12px ${sans}`, color('--ink-soft'));
+        }
+        y += 6;
+      }
+      rule();
+      const total = items.reduce((sum, it) => sum + subtotal(it), 0);
+      pair(`合計（${items.reduce((sum, it) => sum + it.qty, 0)}点・税込）`, yen(total), 20, color('--ink'));
+      if(budget){
+        y += 4;
+        pair('予算', yen(budget), 15, color('--ink'));
+        pair('残り', signedYen(budget - total), 15, color(budget < total ? '--over' : '--ok'));
+      }
+      if(memo.trim()){
+        const font = `13px ${sans}`;
+        rule();
+        y += 18;
+        text('メモ', `700 12px ${sans}`, color('--ink-soft'));
+        y += 3;
+        for(const line of memo.trim().split(/\r?\n/).flatMap(part => wrap(part, font, R - X))){
+          y += 20;
+          text(line, font, color('--ink'));
+        }
+      }
+      return y + 34;
+    };
+
+    const height = layout(false);
+    // 品数がとても多いときは、端末が扱える大きさに収める
+    const scale = Math.min(3, 16000 / height, Math.sqrt(16000000 / (W * height)));
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(height * scale);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = color('--paper');
+    ctx.fillRect(0, 0, W, height);
+    layout(true);
+    return canvas;
+  }
+
+  async function saveFile(content, type, extension, now){
+    // ファイル名に使えない記号は「-」に置き換える
+    const shopName = shop.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').trim();
+    const name = `お買い物記録_${shopName ? shopName + '_' : ''}${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}.${extension}`;
+    const file = new File([content], name, { type });
     // iPhoneのホーム画面アプリはダウンロードが不安定なので、共有画面から保存先を選んでもらう
     const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     if(isIOS && navigator.canShare && navigator.canShare({ files: [file] })){
@@ -1107,9 +1263,41 @@
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    showToast('リストを保存しました');
+    showToast(extension === 'csv' ? 'CSVを保存しました' : '画像を保存しました');
   }
-  $('exportBtn').addEventListener('click', exportList);
+
+  // 保存の前に、購入店舗とメモを聞く(どちらも空のままでよい)
+  const exportDialog = $('exportDialog');
+  let exportType = 'image';
+  function openExport(type){
+    exportType = type;
+    $('exportTitle').textContent = type === 'csv' ? 'CSVで保存' : '画像で保存';
+    $('exportShop').value = shop;
+    $('exportMemo').value = memo;
+    exportDialog.showModal();
+  }
+  $('exportCsvBtn').addEventListener('click', () => openExport('csv'));
+  $('exportImageBtn').addEventListener('click', () => openExport('image'));
+  $('exportCancel').addEventListener('click', () => exportDialog.close());
+  // 画像とCSVの両方を保存するときに入力し直さなくて済むよう、入力のたびに覚えておく
+  $('exportForm').addEventListener('input', () => {
+    shop = $('exportShop').value;
+    memo = $('exportMemo').value;
+    save();
+  });
+  $('exportForm').addEventListener('submit', e => {
+    e.preventDefault();
+    exportDialog.close();
+    const now = new Date();
+    if(exportType === 'csv'){
+      saveFile(buildCsv(now), 'text/csv', 'csv', now);
+      return;
+    }
+    drawReceipt(now).toBlob(blob => {
+      if(blob) saveFile(blob, 'image/png', 'png', now);
+      else showToast('画像を作れませんでした');
+    }, 'image/png');
+  });
 
   // 最後の操作から設定した時間がたっていたら、予算とカゴを消す
   function expireIfOld(){
@@ -1125,6 +1313,7 @@
     items = [];
     draft = null;
     if(resetDialog.open) resetDialog.close();
+    if(exportDialog.open) exportDialog.close();
     update();
     const span = prefs.expireHours < 48 ? `${prefs.expireHours}時間` : `${prefs.expireHours / 24}日`;
     $('expireNote').textContent = `最後の操作から${span}以上たったので、前回の予算とカゴを消しました。`;
