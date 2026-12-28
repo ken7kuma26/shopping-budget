@@ -1193,20 +1193,29 @@
         }
       }
       rule();
-      for(const it of items){
+      items.forEach((it, index) => {
         const font = `15px ${sans}`;
-        wrap(it.name, font, 215).forEach((line, i) => {
-          y += i ? 20 : 24;
+        const lines = wrap(it.name, font, 215);
+        const detail = [it.category, it.qty > 1 ? `${yen(unitPrice(it))} × ${it.qty}` : ''].filter(Boolean).join(' / ');
+        const height = 37 + (lines.length - 1) * 20 + (detail ? 17 : 0);
+        // 行を目で追いやすいよう、1行おきに色を敷く
+        if(draw && index % 2 === 0){
+          ctx.fillStyle = '#ebe5d3';
+          ctx.fillRect(X - 12, y, R - X + 24, height);
+        }
+        const top = y;
+        y += 4;
+        lines.forEach((line, i) => {
+          y += 20;
           text(line, font, color('--ink'));
           if(!i) text(yen(subtotal(it)), `15px ${mono}`, color('--ink'), 'right');
         });
-        const detail = [it.category, it.qty > 1 ? `${yen(unitPrice(it))} × ${it.qty}` : ''].filter(Boolean).join(' / ');
         if(detail){
           y += 17;
           text(detail, `12px ${sans}`, color('--ink-soft'));
         }
-        y += 6;
-      }
+        y = top + height;
+      });
       rule();
       const total = items.reduce((sum, it) => sum + subtotal(it), 0);
       pair(`合計（${items.reduce((sum, it) => sum + it.qty, 0)}点・税込）`, yen(total), 20, color('--ink'));
