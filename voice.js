@@ -44,24 +44,32 @@ export function parseSpeech(text) {
 }
 
 // 1回分の話を聞く。もう一度押したら聞くのをやめて、そこまでの内容を使う
-let current = null;
-export function listen({ onStart, onInterim, onResult, onError, onEnd }) {
+let current = null, cancelled = false;
+// 手入力などに切り替えたとき。聞き取った内容は使わず、入力欄を上書きしない
+export function cancelVoice() {
+  if (!current) return;
+  cancelled = true;
+  current.abort();
+}
+export function listen({ onStart, onInterim, onResult, onError, onEnd, onCancel }) {
   if (current) { current.stop(); return; }
   const rec = current = new Recognition();
   rec.lang = 'ja-JP';
   rec.interimResults = true;
+  cancelled = false;
   let text = '', error = '';
   const timer = setTimeout(() => rec.stop(), 12000);
   rec.onresult = e => {
     text = [...e.results].map(r => r[0].transcript).join('');
-    onInterim(text);
+    if (!cancelled) onInterim(text);
   };
   rec.onerror = e => { error = e.error; };
   rec.onend = () => {
     clearTimeout(timer);
     current = null;
     onEnd();
-    if (text.trim()) onResult(parseSpeech(text));
+    if (cancelled) onCancel();
+    else if (text.trim()) onResult(parseSpeech(text));
     else onError(error === 'not-allowed' || error === 'service-not-allowed' ? 'denied' : error === 'network' ? 'network' : 'silent');
   };
   try { rec.start(); onStart(); } catch (e) { clearTimeout(timer); current = null; onEnd(); onError('denied'); }

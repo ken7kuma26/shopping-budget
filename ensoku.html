@@ -183,7 +183,7 @@
 
 <script type="module">
   import { furigana, parseRuby } from './furigana.js';
-  import { voiceSupported, listen } from './voice.js';
+  import { voiceSupported, listen, cancelVoice } from './voice.js';
 
   // 通常モードの買い物と混ざらないよう、別に保存する
   const STORE = 'shopping-budget-ensoku-v1';
@@ -309,6 +309,7 @@
     }));
   }
   function clearForm(){
+    cancelVoice();
     scanId++;
     editing = 0;
     nameInput.value = priceInput.value = '';
@@ -355,6 +356,7 @@
     onStart(){ $('voiceBtn').classList.add('on'); $('voiceText').replaceChildren(...R('{聞|き}いて いるよ')); note('「ポテトチップス 100{円|えん}」の ように {話|はな}してね'); },
     onInterim(){ $('voiceText').replaceChildren(...R('{聞|き}こえて いるよ')); },
     onEnd(){ $('voiceBtn').classList.remove('on'); $('voiceText').replaceChildren(...R('{声|こえ}で {入|い}れる')); },
+    onCancel(){ if($('note').textContent.startsWith('「')) note(''); },
     onResult(r){
       if(r.name) nameInput.value = r.name;
       if(r.price) priceInput.value = r.price;
@@ -407,6 +409,7 @@
   const LABELS = { 税込: '{税|ぜい}こみ', 税抜: '{税|ぜい}ぬき', 単価: '{量|りょう}あたり', 値下げ: '{安|やす}く なった', 半額: '{半額|はんがく}' };
   const label = text => LABELS[text] || (text || '').replace('割引', '{割引|わりびき}').replace('円引', '{円引|えんび}き').replace('%引', '%{引|び}き');
   async function scan(file){
+    cancelVoice();
     const id = ++scanId;
     $('nameChips').replaceChildren(); $('priceChips').replaceChildren();
     $('scanBtn').disabled = $('pickBtn').disabled = true;
@@ -470,6 +473,9 @@
   nameInput.addEventListener('input', e => { if(!e.isComposing) showReading(); });
   nameInput.addEventListener('compositionend', showReading);
   priceInput.addEventListener('input', () => setTax(tax));
+  // 声を聞いている間に手で入力を始めたら、手入力を優先する
+  for(const input of [nameInput, priceInput]) for(const type of ['focus', 'input']) input.addEventListener(type, cancelVoice);
+  for(const id of ['minus', 'plus']) $(id).addEventListener('click', cancelVoice);
   budgetInput.addEventListener('input', () => { budget = toYen(budgetInput.value); save(); render(); });
   $('resetBtn').addEventListener('click', () => $('resetDialog').showModal());
   $('resetNo').addEventListener('click', () => $('resetDialog').close());

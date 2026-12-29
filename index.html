@@ -893,9 +893,11 @@
   }
 
   const itemCategory = $('itemCategory');
+  let cancelVoice = () => {}; // 音声入力の準備ができたら差し替える
   let addTax; // 追加欄の税込/税抜。読み込み後に作る
 
   function clearInputs(){
+    cancelVoice();
     scanId++; // 読み取り中の写真があれば、その結果は使わない
     itemName.value = '';
     itemPrice.value = '';
@@ -1036,6 +1038,7 @@
   }
 
   async function scanPhoto(file){
+    cancelVoice();
     clearScan();
     const id = ++scanId;
     scanBtn.disabled = pickBtn.disabled = true;
@@ -1356,8 +1359,11 @@
   });
 
   // ---- 声で入力 ----
-  if(location.protocol !== 'file:') import('./voice.js').then(({ voiceSupported, listen }) => {
+  if(location.protocol !== 'file:') import('./voice.js').then(({ voiceSupported, listen, cancelVoice: cancel }) => {
     if(!voiceSupported) return;
+    cancelVoice = cancel;
+    // 声を聞いている間に手で入力を始めたら、手入力を優先する
+    for(const input of [itemName, itemPrice, itemQty]) for(const type of ['focus', 'input']) input.addEventListener(type, cancel);
     const button = $('voiceBtn');
     const note = (text, isError = false) => {
       $('voiceNote').textContent = text;
@@ -1371,6 +1377,7 @@
       onStart(){ button.setAttribute('aria-pressed', 'true'); button.textContent = '聞いています…'; note('「牛乳 198円」のように話してください'); },
       onInterim(text){ note(text); },
       onEnd(){ button.removeAttribute('aria-pressed'); button.textContent = '声で入力'; },
+      onCancel(){ note(idle); },
       onResult(result){
         clearScan();
         if(result.name) itemName.value = result.name;
