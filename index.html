@@ -465,6 +465,8 @@
     color: var(--ink);
     font-family: var(--sans);
   }
+  .speech{ min-height:112px; max-height:40vh; overflow-y:auto; margin:0 0 16px; padding:12px; border:1px solid var(--line); background:#fff; font-size:20px; line-height:1.6; overflow-wrap:anywhere; }
+  .speech.empty{ color:#6b665a; font-size:15px; }
   dialog::backdrop{ background: rgba(0,0,0,.55); }
   dialog h2{ margin:0 0 14px; font-size:16px; outline:none; }
   #exportShop{ font-family:var(--sans); font-size:16px; }
@@ -609,6 +611,15 @@
       <button type="submit" class="edit-save">保存する</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="voiceDialog" aria-labelledby="voiceTitle">
+  <h2 id="voiceTitle" tabindex="-1" autofocus>聞いています…</h2>
+  <div class="speech empty" id="speech" role="status"></div>
+  <div class="edit-actions">
+    <button type="button" class="edit-cancel" id="voiceCancel">キャンセル</button>
+    <button type="button" class="edit-save" id="voiceDone">これで入力</button>
+  </div>
 </dialog>
 
 <dialog id="resetDialog" aria-labelledby="resetText">
@@ -1359,7 +1370,7 @@
   });
 
   // ---- 声で入力 ----
-  if(location.protocol !== 'file:') import('./voice.js').then(({ voiceSupported, listen, cancelVoice: cancel }) => {
+  if(location.protocol !== 'file:') import('./voice.js').then(({ voiceSupported, listen, cancelVoice: cancel = () => {}, finishVoice: finish = cancel }) => {
     if(!voiceSupported) return;
     cancelVoice = cancel;
     // 声を聞いている間に手で入力を始めたら、手入力を優先する
@@ -1373,10 +1384,25 @@
     $('voice').hidden = false;
     note(idle);
     $('clearBtn').addEventListener('click', () => note(idle));
+    const voiceDialog = $('voiceDialog');
+    $('voiceDone').addEventListener('click', () => finish());
+    $('voiceCancel').addEventListener('click', () => { voiceDialog.close(); cancel(); });
+    voiceDialog.addEventListener('cancel', () => cancel());
     button.addEventListener('click', () => listen({
-      onStart(){ button.setAttribute('aria-pressed', 'true'); button.textContent = '聞いています…'; note('「牛乳 198円」のように話してください'); },
-      onInterim(text){ note(text); },
-      onEnd(){ button.removeAttribute('aria-pressed'); button.textContent = '声で入力'; },
+      onStart(){
+        $('voiceTitle').textContent = '聞いています…';
+        $('speech').textContent = '「牛乳 198円」のように話してください';
+        $('speech').classList.add('empty');
+        $('voiceDone').disabled = false;
+        voiceDialog.showModal();
+      },
+      onInterim(text){
+        $('speech').textContent = text;
+        $('speech').classList.remove('empty');
+        $('speech').scrollTop = $('speech').scrollHeight;
+      },
+      onStopping(){ $('voiceTitle').textContent = '入力しています…'; $('voiceDone').disabled = true; },
+      onEnd(){ voiceDialog.close(); },
       onCancel(){ note(idle); },
       onResult(result){
         clearScan();
@@ -1386,9 +1412,9 @@
         addTax.refresh();
         note(toYen(itemPrice.value) ? '品名と金額を確認して、カゴに入れてください' : '金額を聞き取れませんでした。金額を入力してください', !toYen(itemPrice.value));
       },
-      onError(kind){
+      onError(kind, code){
         note({ denied: 'マイクを使えません。端末の設定で、マイクと音声認識を許可してください', network: '音声を変換できませんでした。電波のよい場所で試してください',
-          silent: '聞き取れませんでした。もう一度話してください' }[kind], true);
+          silent: '聞き取れませんでした。もう一度話してください' }[kind] + (code ? `（${code}）` : ''), true);
       }
     }));
   }).catch(err => console.error('音声入力の準備に失敗しました', err));

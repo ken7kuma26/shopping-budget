@@ -59,7 +59,6 @@
   .voice{ display:flex; align-items:center; justify-content:center; gap:14px; width:100%; min-height:112px; border:0; border-radius:24px; background:var(--sun); font-size:25px; font-weight:700; box-shadow:0 5px 0 #d3a400; }
   .voice:active{ transform:translateY(3px); box-shadow:0 2px 0 #d3a400; }
   .voice svg{ width:46px; height:46px; flex:none; }
-  .voice.on{ background:var(--bus); color:#fff; box-shadow:0 5px 0 #9c3308; }
   .photo{ display:flex; gap:10px; margin-top:14px; }
   .plain{ flex:1; min-height:52px; padding:2px 8px; border:2px solid var(--ink); border-radius:14px; background:#fff; font-size:16px; }
   .plain:disabled{ opacity:.5; }
@@ -94,6 +93,10 @@
   .reset{ display:block; margin:18px auto 0; flex:none; padding:2px 20px; }
   .adult{ margin:24px 0 0; font-size:13px; color:var(--soft); }
   dialog{ width:min(340px, calc(100% - 32px)); padding:18px; border:0; border-radius:20px; background:var(--paper); color:var(--ink); }
+  .voice-title{ display:flex; align-items:center; gap:10px; margin:0; font-size:22px; outline:none; }
+  .voice-title svg{ width:34px; height:34px; flex:none; color:var(--bus); }
+  .speech{ min-height:150px; max-height:40vh; overflow-y:auto; margin:10px 0 0; padding:8px 14px; border:3px solid var(--sun); border-radius:16px; background:#fff; font-size:25px; font-weight:700; overflow-wrap:anywhere; }
+  .speech.empty{ color:var(--soft); font-size:17px; font-weight:400; }
   dialog::backdrop{ background:rgba(20,40,60,.6); }
   dialog p{ margin:0; font-size:18px; }
 </style>
@@ -128,7 +131,7 @@
     <h2 id="addTitle">おやつを <ruby>入<rt>い</rt></ruby>れる</h2>
     <button type="button" class="voice" id="voiceBtn" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>
-      <span id="voiceText"><ruby>声<rt>こえ</rt></ruby>で <ruby>入<rt>い</rt></ruby>れる</span>
+      <span><ruby>声<rt>こえ</rt></ruby>で <ruby>入<rt>い</rt></ruby>れる</span>
     </button>
     <div class="photo" id="photo" hidden>
       <button type="button" class="plain" id="pickBtn"><ruby>写真<rt>しゃしん</rt></ruby>から</button>
@@ -176,6 +179,12 @@
   <p class="adult" id="adult" hidden><ruby>家<rt>いえ</rt></ruby>の <ruby>人<rt>ひと</rt></ruby>へ：<ruby>声<rt>こえ</rt></ruby>は <ruby>文字<rt>もじ</rt></ruby>に するため、アップルや グーグルなどの <ruby>会社<rt>かいしゃ</rt></ruby>に <ruby>送<rt>おく</rt></ruby>られることが あります。</p>
 </main>
 
+<dialog id="voiceDialog" aria-labelledby="voiceTitle">
+  <h2 class="voice-title" tabindex="-1" autofocus><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg><span id="voiceTitle"></span></h2>
+  <div class="speech empty" id="speech" role="status"></div>
+  <div class="actions"><button type="button" class="plain" id="voiceCancel">やめる</button><button type="button" class="main-btn" id="voiceDone">これで いいよ</button></div>
+</dialog>
+
 <dialog id="resetDialog">
   <p><ruby>入<rt>い</rt></ruby>れた おやつを <ruby>全部<rt>ぜんぶ</rt></ruby> <ruby>消<rt>け</rt></ruby>す？</p>
   <div class="actions"><button type="button" class="plain" id="resetNo">やめる</button><button type="button" class="main-btn" id="resetYes"><ruby>消<rt>け</rt></ruby>す</button></div>
@@ -183,7 +192,11 @@
 
 <script type="module">
   import { furigana, parseRuby } from './furigana.js';
-  import { voiceSupported, listen, cancelVoice } from './voice.js';
+  // 更新の途中で古い voice.js と組み合わさっても、画面全体が止まらないように読み込む
+  const { voiceSupported, listen, cancelVoice = () => {}, finishVoice = cancelVoice } = await import('./voice.js').catch(err => {
+    console.error('音声入力の準備に失敗しました', err);
+    return { voiceSupported: false };
+  });
 
   // 通常モードの買い物と混ざらないよう、別に保存する
   const STORE = 'shopping-budget-ensoku-v1';
@@ -352,11 +365,26 @@
 
   // ---- 声 ----
   $('voiceBtn').hidden = $('adult').hidden = !voiceSupported;
+  $('voiceDone').addEventListener('click', () => finishVoice());
+  $('voiceCancel').addEventListener('click', () => { $('voiceDialog').close(); cancelVoice(); });
+  $('voiceDialog').addEventListener('cancel', () => cancelVoice());
   $('voiceBtn').addEventListener('click', () => listen({
-    onStart(){ $('voiceBtn').classList.add('on'); $('voiceText').replaceChildren(...R('{聞|き}いて いるよ')); note('「ポテトチップス 100{円|えん}」の ように {話|はな}してね'); },
-    onInterim(){ $('voiceText').replaceChildren(...R('{聞|き}こえて いるよ')); },
-    onEnd(){ $('voiceBtn').classList.remove('on'); $('voiceText').replaceChildren(...R('{声|こえ}で {入|い}れる')); },
-    onCancel(){ if($('note').textContent.startsWith('「')) note(''); },
+    onStart(){
+      note('');
+      $('voiceTitle').replaceChildren(...R('{聞|き}いて いるよ'));
+      $('speech').replaceChildren(...R('「ポテトチップス 100{円|えん}」の ように {話|はな}してね'));
+      $('speech').classList.add('empty');
+      $('voiceDone').disabled = false;
+      $('voiceDialog').showModal();
+    },
+    onInterim(text){
+      $('speech').replaceChildren(...nodes(furigana(text, readings)));
+      $('speech').classList.remove('empty');
+      $('speech').scrollTop = $('speech').scrollHeight;
+    },
+    onStopping(){ $('voiceTitle').replaceChildren(...R('{入|い}れて いるよ')); $('voiceDone').disabled = true; },
+    onEnd(){ $('voiceDialog').close(); },
+    onCancel(){ note(idleNote()); },
     onResult(r){
       if(r.name) nameInput.value = r.name;
       if(r.price) priceInput.value = r.price;
@@ -365,9 +393,9 @@
       setTax(tax); showReading();
       note(!toYen(priceInput.value) ? 'ねだんも {教|おし}えてね' : '{合|あ}って いるか {見|み}てから、かごに {入|い}れてね');
     },
-    onError(kind){
+    onError(kind, code){
       note({ denied: 'マイクが {使|つか}えないよ。{家|いえ}の {人|ひと}か {先生|せんせい}に {聞|き}いてね', network: 'つながらないよ。{手|て}で {入|い}れてね',
-        silent: '{聞|き}こえなかったよ。もう{一度|いちど} {話|はな}してね' }[kind], true);
+        silent: '{聞|き}こえなかったよ。もう{一度|いちど} {話|はな}してね' }[kind] + (code ? `（${code}）` : ''), true);
     }
   }));
 

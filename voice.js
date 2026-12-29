@@ -43,34 +43,66 @@ export function parseSpeech(text) {
   return { name: (before.trim() || after.trim()).replace(/\s+/g, ' '), price, qty: qty >= 1 && qty <= 20 ? qty : 0 };
 }
 
-// 1回分の話を聞く。もう一度押したら聞くのをやめて、そこまでの内容を使う
-let current = null, cancelled = false;
-// 手入力などに切り替えたとき。聞き取った内容は使わず、入力欄を上書きしない
-export function cancelVoice() {
-  if (!current) return;
-  cancelled = true;
-  current.abort();
+const BEFORE = 5000; // 話し始めるのを待つ時間
+const SILENCE = 2000; // 話し始めたあと、言葉が増えないままこの時間がたったら聞くのをやめる
+const LONGEST = 30000; // まわりの話し声などで終わらないときの上限
+let current = null;
+
+// Androidでは、続きの結果に前の内容がもう一度入ることがある
+function joinResults(results) {
+  let text = '';
+  for (const r of results) {
+    const next = r[0].transcript.trim();
+    const bare = t => t.replace(/\s/g, '');
+    if (bare(next).startsWith(bare(text))) text = next;
+    else if (!bare(text).endsWith(bare(next))) text += (/\d$/.test(text) && /^\d/.test(next) ? ' ' : '') + next;
+  }
+  return text;
 }
-export function listen({ onStart, onInterim, onResult, onError, onEnd, onCancel }) {
+
+// 聞くのをやめて、そこまでの内容を使う
+export function finishVoice() { current?.stop(); }
+// 聞くのをやめて、内容も使わない
+export function cancelVoice() { current?.cancel(); }
+
+// 1回分の話を聞く。止まるのは、言葉が増えないまま時間がたったとき、finishVoice、cancelVoice のどれか
+export function listen({ onStart, onInterim, onStopping, onResult, onError, onEnd, onCancel }) {
   if (current) { current.stop(); return; }
-  const rec = current = new Recognition();
+  const rec = new Recognition();
   rec.lang = 'ja-JP';
   rec.interimResults = true;
-  cancelled = false;
-  let text = '', error = '';
-  const timer = setTimeout(() => rec.stop(), 12000);
+  rec.continuous = true; // 品名と値段の間で少し止まっても、続けて聞く
+  let text = '', error = '', cancelled = false, stopping = false, ended = false, silence, longest, fallback;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    for (const t of [silence, longest, fallback]) clearTimeout(t);
+    if (current === session) current = null;
+    onEnd();
+    if (cancelled) onCancel?.();
+    else if (text) onResult(parseSpeech(text));
+    else onError(error === 'not-allowed' || error === 'service-not-allowed' ? 'denied' : error === 'network' ? 'network' : 'silent', error);
+  };
+  // 終わりの知らせが届かない端末でも、画面が止まったままにならないようにする
+  const close = (how, wait) => { try { rec[how](); } catch (e) { /* 始まる前など */ } clearTimeout(fallback); fallback = setTimeout(() => { try { rec.abort(); } catch (e) { /* 終わっている */ } end(); }, wait); };
+  const session = current = {
+    stop() { if (stopping) return; stopping = true; clearTimeout(silence); onStopping?.(); close('stop', 3000); },
+    cancel() { if (cancelled) return; cancelled = stopping = true; clearTimeout(silence); close('abort', 500); }
+  };
+  const wait = () => { if (stopping) return; clearTimeout(silence); silence = setTimeout(session.stop, text ? SILENCE : BEFORE); };
+  // マイクの許可を待つ間は数えない
+  rec.onstart = () => { wait(); longest = setTimeout(session.stop, LONGEST); };
+  rec.onspeechstart = wait;
   rec.onresult = e => {
-    text = [...e.results].map(r => r[0].transcript).join('');
-    if (!cancelled) onInterim(text);
+    if (ended || cancelled) return;
+    const next = joinResults(e.results);
+    if (next === text) return;
+    text = next;
+    wait();
+    onInterim(text);
   };
   rec.onerror = e => { error = e.error; };
-  rec.onend = () => {
-    clearTimeout(timer);
-    current = null;
-    onEnd();
-    if (cancelled) onCancel();
-    else if (text.trim()) onResult(parseSpeech(text));
-    else onError(error === 'not-allowed' || error === 'service-not-allowed' ? 'denied' : error === 'network' ? 'network' : 'silent');
-  };
-  try { rec.start(); onStart(); } catch (e) { clearTimeout(timer); current = null; onEnd(); onError('denied'); }
+  rec.onend = end;
+  onStart();
+  try { rec.start(); } catch (e) { error = 'not-allowed'; end(); }
 }
