@@ -510,7 +510,8 @@
   $('resetYes').addEventListener('click', () => { items = []; $('resetDialog').close(); clearForm(); save(); render(); });
   $('modeBtn').addEventListener('click', () => {
     try{ localStorage.setItem(MODE, 'normal'); }catch(e){ /* 覚えられないだけ */ }
-    location.href = './';
+    if(parent !== window && parent.closeEnsoku) parent.closeEnsoku();
+    else location.href = './';
   });
 
   load();

@@ -1,5 +1,8 @@
 // 声での入力。文字への変換はブラウザの音声認識に任せるため、音声はAppleやGoogleなどに送られることがある
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+// 遠足モードは通常モードの画面に重ねて開くので、マイクは土台のページのものを使う
+let host = window;
+try { if (window.parent.closeEnsoku) host = window.parent; } catch (e) { /* ほかのサイトの中 */ }
+const Recognition = host.SpeechRecognition || host.webkitSpeechRecognition;
 export const voiceSupported = Boolean(Recognition);
 
 const DIGITS = { 〇: 0, 零: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };

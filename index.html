@@ -4,8 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>
+  // 前の版の遠足モードから、重ねた画面の中に戻ってきたとき
+  try{ if(parent !== window && parent.closeEnsoku) parent.closeEnsoku(); }catch(e){ /* ほかのサイトの中 */ }
   // 前回が遠足モードなら、そのまま遠足モードで開く
-  try{ if(localStorage.getItem('shopping-budget-mode') === 'ensoku') location.replace('ensoku.html'); }catch(e){ /* 通常モードで開く */ }
+  try{ if(localStorage.getItem('shopping-budget-mode') === 'ensoku') document.documentElement.classList.add('ensoku'); }catch(e){ /* 通常モードで開く */ }
 </script>
 <title>買い物予算管理ツール</title>
 <meta name="theme-color" content="#2b2823">
@@ -17,6 +19,9 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <style>
+  html.ensoku, html.ensoku body{ background:#6dba5c; }
+  html.ensoku body > *{ display:none !important; }
+  html.ensoku body > #ensokuFrame{ display:block !important; position:fixed; inset:0; width:100%; height:100%; border:0; }
   :root{
     /* 圏外でも同じ表示になるよう、端末内蔵のフォントだけを使う */
     --sans: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", sans-serif;
@@ -1366,8 +1371,30 @@
 
   $('modeBtn').addEventListener('click', () => {
     try{ localStorage.setItem('shopping-budget-mode', 'ensoku'); }catch(e){ /* 覚えられないだけ */ }
-    location.href = 'ensoku.html';
+    openEnsoku();
   });
+  // 遠足モードはページを移らず、この画面の上に重ねて開く。
+  // iPhoneのホーム画面から開いたときは、ページを移るとマイクが使えなくなることがあるため
+  const pageTitle = document.title, themeColor = document.querySelector('meta[name=theme-color]'), pageColor = themeColor.content;
+  function openEnsoku(){
+    if($('ensokuFrame')) return;
+    const frame = document.createElement('iframe');
+    frame.id = 'ensokuFrame';
+    frame.title = document.title = 'えんそくモード';
+    frame.allow = 'microphone; camera';
+    frame.src = 'ensoku.html';
+    document.documentElement.classList.add('ensoku');
+    themeColor.content = '#8fd3f0';
+    document.body.append(frame);
+  }
+  window.closeEnsoku = () => {
+    $('ensokuFrame')?.remove();
+    document.documentElement.classList.remove('ensoku');
+    document.title = pageTitle;
+    themeColor.content = pageColor;
+    scrollTo(0, 0);
+  };
+  if(document.documentElement.classList.contains('ensoku')) openEnsoku();
 
   // ---- 声で入力 ----
   if(location.protocol !== 'file:') import('./voice.js').then(({ voiceSupported, listen, cancelVoice: cancel = () => {}, finishVoice: finish = cancel }) => {
