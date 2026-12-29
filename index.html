@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  // 前回が遠足モードなら、そのまま遠足モードで開く
+  try{ if(localStorage.getItem('shopping-budget-mode') === 'ensoku') location.replace('ensoku.html'); }catch(e){ /* 通常モードで開く */ }
+</script>
 <title>買い物予算管理ツール</title>
 <meta name="theme-color" content="#2b2823">
 <meta name="format-detection" content="telephone=no">
@@ -356,6 +360,18 @@
   .scan-actions{ display:flex; gap:8px; }
   .scan-actions .scan-btn{ flex:1; letter-spacing:1px; }
   .export-actions{ margin-top:14px; }
+  .scan-btn[aria-pressed=true]{ background: var(--ok); border-color: var(--ok); color: var(--paper); }
+  .mode-btn{
+    display:block;
+    min-height:40px;
+    margin:-6px auto 12px;
+    padding:0 16px;
+    border:1px solid var(--ink-soft);
+    background:transparent;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size:13px;
+  }
   .scan-btn:disabled{ opacity:.45; }
   .scan-note{ margin:6px 0 0; font-size:12px; line-height:1.5; color: var(--ink-soft); }
   .scan-note.error{ color: var(--over); }
@@ -475,6 +491,7 @@
 <div class="receipt">
   <div class="store">SHOPPING BUDGET</div>
   <div class="store-sub">お買い物 予算計算</div>
+  <button type="button" class="mode-btn" id="modeBtn">遠足モードにする</button>
 
   <div class="remaining-block">
     <div class="remaining-label">残り予算</div>
@@ -505,6 +522,10 @@
       <input type="file" id="scanFile" accept="image/*" capture="environment" hidden>
       <input type="file" id="pickFile" accept="image/*" hidden>
       <p class="scan-note" id="scanNote" role="status"></p>
+    </div>
+    <div class="scan" id="voice" hidden>
+      <button type="button" class="scan-btn" id="voiceBtn">声で入力</button>
+      <p class="scan-note" id="voiceNote" role="status"></p>
     </div>
     <div class="row" style="margin-bottom:8px;">
       <input type="text" id="itemName" placeholder="品名（任意）" autocomplete="off">
@@ -1328,6 +1349,42 @@
     $('expireNote').textContent = `最後の操作から${span}以上たったので、前回の予算とカゴを消しました。`;
     $('expireNote').hidden = false;
   }
+
+  $('modeBtn').addEventListener('click', () => {
+    try{ localStorage.setItem('shopping-budget-mode', 'ensoku'); }catch(e){ /* 覚えられないだけ */ }
+    location.href = 'ensoku.html';
+  });
+
+  // ---- 声で入力 ----
+  if(location.protocol !== 'file:') import('./voice.js').then(({ voiceSupported, listen }) => {
+    if(!voiceSupported) return;
+    const button = $('voiceBtn');
+    const note = (text, isError = false) => {
+      $('voiceNote').textContent = text;
+      $('voiceNote').classList.toggle('error', isError);
+    };
+    const idle = '声はAppleやGoogleなどに送られ、文字に変換されることがあります';
+    $('voice').hidden = false;
+    note(idle);
+    $('clearBtn').addEventListener('click', () => note(idle));
+    button.addEventListener('click', () => listen({
+      onStart(){ button.setAttribute('aria-pressed', 'true'); button.textContent = '聞いています…'; note('「牛乳 198円」のように話してください'); },
+      onInterim(text){ note(text); },
+      onEnd(){ button.removeAttribute('aria-pressed'); button.textContent = '声で入力'; },
+      onResult(result){
+        clearScan();
+        if(result.name) itemName.value = result.name;
+        if(result.price) itemPrice.value = String(result.price);
+        if(result.qty) itemQty.value = String(result.qty);
+        addTax.refresh();
+        note(toYen(itemPrice.value) ? '品名と金額を確認して、カゴに入れてください' : '金額を聞き取れませんでした。金額を入力してください', !toYen(itemPrice.value));
+      },
+      onError(kind){
+        note({ denied: 'マイクを使えません。端末の設定で、マイクと音声認識を許可してください', network: '音声を変換できませんでした。電波のよい場所で試してください',
+          silent: '聞き取れませんでした。もう一度話してください' }[kind], true);
+      }
+    }));
+  }).catch(err => console.error('音声入力の準備に失敗しました', err));
 
   $('clearBtn').addEventListener('click', clearInputs);
   $('expireSelect').addEventListener('change', e => {

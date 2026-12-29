@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>えんそくモード</title>
+<meta name="theme-color" content="#8fd3f0">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="買い物予算">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<style>
+  /* 遠足の景色。上から空、丘、しおりの紙 */
+  :root{
+    --round: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+    --sky:#8fd3f0; --hill:#6dba5c; --leaf:#24713a; --paper:#fffdf5; --ink:#2c3440; --soft:#59616d;
+    --line:#cfd8c8; --sun:#ffd23f; --bus:#d9480f; --over:#c02626;
+  }
+  *{ box-sizing:border-box; }
+  body{ margin:0; min-height:100vh; background:var(--hill); color:var(--ink); font-family:var(--round); font-size:17px; line-height:1.9; }
+  ruby{ ruby-align:center; }
+  rt{ font-size:.55em; font-weight:400; line-height:1.2; letter-spacing:0; }
+  button{ font-family:inherit; color:inherit; touch-action:manipulation; cursor:pointer; }
+  button:focus-visible, input:focus-visible{ outline:3px solid var(--leaf); outline-offset:2px; }
+  [hidden]{ display:none !important; }
+
+  .view{ background:var(--sky); }
+  .view-in{ max-width:440px; margin:0 auto; padding:12px 16px 0; }
+  .top{ display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  h1{ margin:0; font-size:24px; line-height:1.7; }
+  .mode-btn{ flex:none; min-height:44px; padding:2px 12px; border:2px solid var(--ink); border-radius:22px; background:var(--paper); font-size:13px; }
+  .hills{ display:block; width:100%; height:44px; }
+
+  .left{ position:sticky; top:0; z-index:5; background:var(--paper); border-bottom:3px solid var(--leaf); }
+  .left-in{ max-width:440px; margin:0 auto; padding:4px 16px 10px; }
+  .left-line{ display:flex; align-items:baseline; justify-content:space-between; }
+  .left-value{ font-size:40px; font-weight:700; line-height:1.5; color:var(--leaf); }
+  .left-value.over{ color:var(--over); }
+  .left-value rt{ font-size:12px; }
+  /* おやつを入れるほど、バスが右へ進む */
+  .road{ position:relative; height:26px; margin-right:38px; }
+  .road::before{ content:""; position:absolute; left:0; right:-38px; bottom:0; height:6px; border-radius:3px; background:var(--line); }
+  .road-done{ position:absolute; left:0; bottom:0; height:6px; border-radius:3px; background:var(--leaf); }
+  .bus{ position:absolute; bottom:4px; width:38px; height:24px; transition:left .4s; }
+  .over + .road .road-done, .road.over .road-done{ background:var(--over); }
+  @media (prefers-reduced-motion:reduce){ .bus{ transition:none; } }
+
+  main{ max-width:440px; margin:0 auto; padding:16px 16px 28px; background:var(--paper); }
+  section + section{ margin-top:22px; padding-top:14px; border-top:3px dotted var(--line); }
+  h2{ margin:0 0 6px; font-size:19px; }
+  .row{ display:flex; align-items:center; gap:10px; }
+  input[type=text]{ width:100%; min-height:52px; padding:6px 12px; border:2px solid var(--soft); border-radius:12px; background:#fff; color:var(--ink); font:inherit; font-size:20px; }
+  input::placeholder{ color:#737a84; font-size:16px; }
+  .label{ display:block; margin:10px 0 2px; font-size:15px; }
+  .money{ max-width:160px; text-align:right; }
+
+  .voice{ display:flex; align-items:center; justify-content:center; gap:14px; width:100%; min-height:112px; border:0; border-radius:24px; background:var(--sun); font-size:25px; font-weight:700; box-shadow:0 5px 0 #d3a400; }
+  .voice:active{ transform:translateY(3px); box-shadow:0 2px 0 #d3a400; }
+  .voice svg{ width:46px; height:46px; flex:none; }
+  .voice.on{ background:var(--bus); color:#fff; box-shadow:0 5px 0 #9c3308; }
+  .photo{ display:flex; gap:10px; margin-top:14px; }
+  .plain{ flex:1; min-height:52px; padding:2px 8px; border:2px solid var(--ink); border-radius:14px; background:#fff; font-size:16px; }
+  .plain:disabled{ opacity:.5; }
+  .note{ margin:8px 0 0; font-size:15px; color:var(--soft); }
+  .note.bad{ color:var(--over); }
+  .chips{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .chips:empty{ display:none; }
+  .chip{ min-height:44px; padding:2px 14px; border:2px solid var(--soft); border-radius:22px; background:#fff; font-size:16px; }
+  .chip[aria-pressed=true]{ border-color:var(--leaf); background:var(--leaf); color:#fff; }
+  .shown{ margin-top:4px; padding:0 12px; font-size:19px; overflow-wrap:anywhere; }
+  .reading{ margin-top:10px; padding:8px 12px 12px; border-radius:12px; background:#e4f4fb; }
+  .reading label{ display:flex; align-items:center; gap:10px; margin-top:6px; font-size:20px; }
+  .reading label span{ flex:none; max-width:45%; overflow-wrap:anywhere; }
+
+  .seg{ display:flex; flex:none; border:2px solid var(--ink); border-radius:12px; overflow:hidden; }
+  .seg button{ min-width:64px; min-height:48px; border:0; background:#fff; font-size:15px; }
+  .seg button[aria-pressed=true]{ background:var(--ink); color:#fff; }
+  .step{ display:flex; align-items:center; gap:14px; }
+  .step button{ width:52px; height:52px; border:2px solid var(--ink); border-radius:50%; background:#fff; font-size:26px; line-height:1; }
+  .step output{ min-width:34px; text-align:center; font-size:26px; font-weight:700; }
+  .actions{ display:flex; gap:10px; margin-top:16px; }
+  .main-btn{ flex:2; min-height:60px; border:0; border-radius:16px; background:var(--leaf); color:#fff; font-size:20px; font-weight:700; }
+  .actions .plain{ flex:1; min-height:60px; }
+
+  .item{ display:grid; grid-template-columns:1fr auto; gap:0 10px; padding:8px 0 10px; border-bottom:2px solid var(--line); }
+  .item-name{ font-size:19px; overflow-wrap:anywhere; }
+  .item-price{ font-size:21px; font-weight:700; white-space:nowrap; }
+  .item-detail{ font-size:14px; color:var(--soft); }
+  .item-btns{ grid-column:1 / -1; display:flex; justify-content:flex-end; gap:8px; }
+  .item-btns button{ min-height:44px; padding:0 16px; border:2px solid var(--soft); border-radius:22px; background:#fff; font-size:15px; }
+  .total{ display:flex; justify-content:space-between; align-items:baseline; margin-top:12px; font-size:20px; font-weight:700; }
+  .reset{ display:block; margin:18px auto 0; flex:none; padding:2px 20px; }
+  .adult{ margin:24px 0 0; font-size:13px; color:var(--soft); }
+  dialog{ width:min(340px, calc(100% - 32px)); padding:18px; border:0; border-radius:20px; background:var(--paper); color:var(--ink); }
+  dialog::backdrop{ background:rgba(20,40,60,.6); }
+  dialog p{ margin:0; font-size:18px; }
+</style>
+</head>
+<body>
+<header class="view">
+  <div class="view-in">
+    <div class="top">
+      <h1><ruby>遠足<rt>えんそく</rt></ruby>の おやつ</h1>
+      <button type="button" class="mode-btn" id="modeBtn">ふつうモード</button>
+    </div>
+  </div>
+  <svg class="hills" viewBox="0 0 400 44" preserveAspectRatio="none" aria-hidden="true"><path d="M0 30Q70 0 150 26T300 18T400 24V44H0Z" fill="#6dba5c"/><path d="M0 40Q90 20 190 38T400 34V44H0Z" fill="#24713a"/></svg>
+</header>
+
+<div class="left">
+  <div class="left-in">
+    <div class="left-line"><span id="leftLabel"><ruby>残<rt>のこ</rt></ruby>り</span><span class="left-value" id="leftValue" role="status"></span></div>
+    <div class="road" id="road"><div class="road-done" id="roadDone"></div>
+      <svg class="bus" id="bus" viewBox="0 0 38 24" aria-hidden="true"><rect x="1" y="2" width="36" height="17" rx="4" fill="#d9480f"/><path d="M5 6h7v6H5zM14 6h7v6h-7zM23 6h11v6H23z" fill="#fff"/><circle cx="10" cy="19" r="4" fill="#2c3440"/><circle cx="28" cy="19" r="4" fill="#2c3440"/></svg>
+    </div>
+  </div>
+</div>
+
+<main>
+  <section>
+    <h2 id="budgetTitle">おやつは いくらまで？</h2>
+    <div class="row"><input type="text" class="money" id="budget" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-labelledby="budgetTitle"><span><ruby>円<rt>えん</rt></ruby>まで</span></div>
+  </section>
+
+  <section>
+    <h2 id="addTitle">おやつを <ruby>入<rt>い</rt></ruby>れる</h2>
+    <button type="button" class="voice" id="voiceBtn" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg>
+      <span id="voiceText"><ruby>声<rt>こえ</rt></ruby>で <ruby>入<rt>い</rt></ruby>れる</span>
+    </button>
+    <div class="photo" id="photo" hidden>
+      <button type="button" class="plain" id="pickBtn"><ruby>写真<rt>しゃしん</rt></ruby>から</button>
+      <button type="button" class="plain" id="scanBtn"><ruby>値札<rt>ねふだ</rt></ruby>の <ruby>写真<rt>しゃしん</rt></ruby>を とる</button>
+      <input type="file" id="pickFile" accept="image/*" hidden>
+      <input type="file" id="scanFile" accept="image/*" capture="environment" hidden>
+    </div>
+    <p class="note" id="note" role="status" hidden></p>
+
+    <label class="label" for="name">おやつの <ruby>名前<rt>なまえ</rt></ruby></label>
+    <input type="text" id="name" autocomplete="off" placeholder="れい：ポテトチップス" maxlength="60">
+    <div class="shown" id="shown" hidden></div>
+    <div class="chips" id="nameChips"></div>
+    <div class="reading" id="reading" hidden><div><ruby>読<rt>よ</rt></ruby>み<ruby>方<rt>かた</rt></ruby>を ひらがなで <ruby>書<rt>か</rt></ruby>いてね</div><div id="readingList"></div></div>
+
+    <label class="label" for="price">ねだん（1つ）</label>
+    <div class="row">
+      <input type="text" class="money" id="price" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+      <span><ruby>円<rt>えん</rt></ruby></span>
+      <div class="seg" role="group" aria-label="ぜいきん" style="margin-left:auto">
+        <button type="button" data-tax="ex"><ruby>税<rt>ぜい</rt></ruby>ぬき</button><button type="button" data-tax="in"><ruby>税<rt>ぜい</rt></ruby>こみ</button>
+      </div>
+    </div>
+    <p class="note" id="taxNote" hidden></p>
+    <div class="chips" id="priceChips"></div>
+
+    <span class="label" id="qtyLabel">いくつ？</span>
+    <div class="step" role="group" aria-labelledby="qtyLabel">
+      <button type="button" id="minus" aria-label="へらす">−</button><output id="qty">1</output><button type="button" id="plus" aria-label="ふやす">＋</button>
+    </div>
+    <div class="actions">
+      <button type="button" class="plain" id="clearBtn"><ruby>消<rt>け</rt></ruby>す</button>
+      <button type="button" class="main-btn" id="addBtn"></button>
+    </div>
+  </section>
+
+  <section>
+    <h2><ruby>買<rt>か</rt></ruby>う おやつ</h2>
+    <div id="list"></div>
+    <p class="note" id="empty">まだ <ruby>何<rt>なに</rt></ruby>も <ruby>入<rt>はい</rt></ruby>って いないよ</p>
+    <div class="total"><span><ruby>全部<rt>ぜんぶ</rt></ruby>で</span><span id="total"></span></div>
+    <p class="note bad" id="saveNote" hidden>この スマホでは <ruby>保存<rt>ほぞん</rt></ruby>できないよ。とじると <ruby>消<rt>き</rt></ruby>えて しまうよ。</p>
+    <button type="button" class="plain reset" id="resetBtn"><ruby>最初<rt>さいしょ</rt></ruby>から やり<ruby>直<rt>なお</rt></ruby>す</button>
+  </section>
+  <p class="adult" id="adult" hidden><ruby>家<rt>いえ</rt></ruby>の <ruby>人<rt>ひと</rt></ruby>へ：<ruby>声<rt>こえ</rt></ruby>は <ruby>文字<rt>もじ</rt></ruby>に するため、アップルや グーグルなどの <ruby>会社<rt>かいしゃ</rt></ruby>に <ruby>送<rt>おく</rt></ruby>られることが あります。</p>
+</main>
+
+<dialog id="resetDialog">
+  <p><ruby>入<rt>い</rt></ruby>れた おやつを <ruby>全部<rt>ぜんぶ</rt></ruby> <ruby>消<rt>け</rt></ruby>す？</p>
+  <div class="actions"><button type="button" class="plain" id="resetNo">やめる</button><button type="button" class="main-btn" id="resetYes"><ruby>消<rt>け</rt></ruby>す</button></div>
+</dialog>
+
+<script type="module">
+  import { furigana, parseRuby } from './furigana.js';
+  import { voiceSupported, listen } from './voice.js';
+
+  // 通常モードの買い物と混ざらないよう、別に保存する
+  const STORE = 'shopping-budget-ensoku-v1';
+  const MODE = 'shopping-budget-mode';
+  const READY = 'price-tag-ready-v1';
+  const MAX_QTY = 20;
+  const $ = id => document.getElementById(id);
+  const budgetInput = $('budget'), nameInput = $('name'), priceInput = $('price');
+
+  let budget = 300, items = [], readings = {}, tax = 'in', qty = 1, editing = 0;
+
+  // ---- 表示の部品 ----
+  const nodes = parts => parts.map(p => {
+    if(!p.ruby) return document.createTextNode(p.text);
+    const ruby = document.createElement('ruby'), rt = document.createElement('rt');
+    rt.textContent = p.ruby;
+    ruby.append(p.text, rt);
+    return ruby;
+  });
+  const R = markup => nodes(parseRuby(markup));
+  const money = n => R(`${n.toLocaleString('ja-JP')}{円|えん}`);
+  const el = (tag, className, children = []) => {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.append(...children);
+    if(tag === 'button') node.type = 'button';
+    return node;
+  };
+  const toYen = text => {
+    const s = text.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[,，、¥￥円\s]/g, '');
+    return /^\d{1,7}$/.test(s) ? Number(s) : 0;
+  };
+  // おやつは食品なので、税率は8%。端数は切り捨て
+  const unitPrice = it => it.tax === 'ex' ? Math.floor(it.price * 108 / 100) : it.price;
+
+  function note(markup, bad = false){
+    $('note').hidden = !markup;
+    $('note').classList.toggle('bad', bad);
+    $('note').replaceChildren(...R(markup));
+  }
+
+  // ---- 保存 ----
+  function load(){
+    try{
+      const d = JSON.parse(localStorage.getItem(STORE));
+      if(!d) return;
+      if(d.budget >= 0) budget = Math.round(d.budget);
+      if(d.tax === 'ex') tax = 'ex';
+      if(d.readings && typeof d.readings === 'object') readings = d.readings;
+      if(Array.isArray(d.items)) items = d.items.filter(it => it && it.price > 0 && it.qty >= 1 && it.qty <= MAX_QTY)
+        .map((it, i) => ({ id: i + 1, name: String(it.name), price: Math.round(it.price), qty: Math.round(it.qty), tax: it.tax === 'ex' ? 'ex' : 'in' }));
+    }catch(e){ /* 壊れたデータは無視して最初から始める */ }
+  }
+  function save(){
+    try{
+      localStorage.setItem(STORE, JSON.stringify({ budget, items, readings, tax }));
+      $('saveNote').hidden = true;
+    }catch(e){ $('saveNote').hidden = false; }
+  }
+
+  // ---- 残りとおやつの一覧 ----
+  function render(){
+    const total = items.reduce((sum, it) => sum + unitPrice(it) * it.qty, 0);
+    const left = budget - total, over = left < 0;
+    const used = budget ? Math.min(total / budget, 1) : total ? 1 : 0;
+    $('leftLabel').replaceChildren(...R(over ? 'こえて いるよ' : '{残|のこ}り'));
+    $('leftValue').replaceChildren(...money(Math.abs(left)));
+    $('leftValue').classList.toggle('over', over);
+    $('road').classList.toggle('over', over);
+    $('roadDone').style.width = $('bus').style.left = used * 100 + '%';
+    $('total').replaceChildren(...money(total));
+    $('empty').hidden = items.length > 0;
+    $('resetBtn').hidden = !items.length;
+    $('addTitle').replaceChildren(...R(editing ? 'おやつを {直|なお}す' : 'おやつを {入|い}れる'));
+    $('addBtn').replaceChildren(...R(editing ? '{直|なお}す' : 'かごに {入|い}れる'));
+    $('clearBtn').replaceChildren(...R(editing ? 'やめる' : '{消|け}す'));
+    $('list').replaceChildren(...items.map(it => {
+      const detail = [it.tax === 'ex' ? `{税|ぜい}ぬき ${it.price}{円|えん}` : '', it.qty > 1 ? `${unitPrice(it)}{円|えん} × ${it.qty}` : ''].filter(Boolean).join('　');
+      const name = el('div', 'item-name', nodes(furigana(it.name, readings)));
+      if(detail) name.append(el('div', 'item-detail', R(detail)));
+      const del = el('button', '', R('{消|け}す')), edit = el('button', '', R('{直|なお}す'));
+      del.addEventListener('click', () => {
+        items = items.filter(x => x !== it);
+        if(editing === it.id) clearForm();
+        save(); render();
+      });
+      edit.addEventListener('click', () => {
+        clearForm();
+        editing = it.id;
+        nameInput.value = it.name; priceInput.value = it.price; setQty(it.qty); setTax(it.tax);
+        showReading(); render();
+        $('addTitle').scrollIntoView({ block: 'center' });
+      });
+      return el('div', 'item', [name, el('div', 'item-price', money(unitPrice(it) * it.qty)), el('div', 'item-btns', [del, edit])]);
+    }));
+  }
+
+  // ---- 入力欄 ----
+  function setQty(n){ qty = Math.max(1, Math.min(MAX_QTY, n)); $('qty').textContent = qty; }
+  function setTax(value){
+    tax = value;
+    document.querySelectorAll('[data-tax]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tax === tax)));
+    const price = toYen(priceInput.value);
+    $('taxNote').hidden = tax !== 'ex' || !price;
+    $('taxNote').replaceChildren(...R(`{税|ぜい}を {入|い}れると ${unitPrice({ price, tax })}{円|えん}`));
+  }
+  // 読み方が分からない漢字があれば、ひらがなで書いてもらう
+  function showReading(){
+    const parts = furigana(nameInput.value.trim(), readings);
+    const need = [...new Set(parts.filter(p => p.need).map(p => p.text))];
+    // 入力欄の中にはフリガナを出せないので、すぐ下に出す
+    $('shown').hidden = need.length > 0 || !parts.some(p => p.ruby);
+    $('shown').replaceChildren(...nodes(parts));
+    const old = Object.fromEntries([...document.querySelectorAll('#readingList input')].map(i => [i.dataset.word, i.value]));
+    if(need.join() === Object.keys(old).join()) return;
+    $('reading').hidden = !need.length;
+    $('readingList').replaceChildren(...need.map(word => {
+      const input = document.createElement('input');
+      input.type = 'text'; input.dataset.word = word; input.autocomplete = 'off'; input.value = old[word] || '';
+      const span = document.createElement('span');
+      span.textContent = word;
+      return el('label', '', [span, input]);
+    }));
+  }
+  function clearForm(){
+    scanId++;
+    editing = 0;
+    nameInput.value = priceInput.value = '';
+    $('nameChips').replaceChildren(); $('priceChips').replaceChildren();
+    setQty(1); setTax(tax); showReading(); note(idleNote());
+  }
+  function addItem(){
+    const price = toYen(priceInput.value);
+    if(!price){ note('ねだんを {数字|すうじ}で {入|い}れてね', true); priceInput.focus(); return; }
+    for(const input of document.querySelectorAll('#readingList input')){
+      const kana = input.value.trim().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+      if(!/^[ぁ-ゖー\s]+$/.test(kana)){
+        note('{読|よ}み{方|かた}を ひらがなで {書|か}いてね。わからない ときは、{名前|なまえ}を {消|け}しても いいよ', true);
+        input.focus();
+        return;
+      }
+      readings[input.dataset.word] = kana;
+    }
+    const data = { name: nameInput.value.trim() || `おやつ ${items.length + 1}`, price, qty, tax };
+    const target = items.find(it => it.id === editing);
+    if(target) Object.assign(target, data);
+    else items.push({ id: Math.max(0, ...items.map(it => it.id)) + 1, ...data });
+    clearForm();
+    save(); render();
+    note(target ? '{直|なお}したよ' : 'かごに {入|はい}ったよ');
+  }
+  function showChips(box, input, options){
+    box.replaceChildren(...(options.length < 2 ? [] : options.map(o => {
+      const chip = el('button', 'chip', o.nodes);
+      chip.setAttribute('aria-pressed', String(o.value === input.value));
+      chip.addEventListener('click', () => {
+        input.value = o.value;
+        if(o.tax) setTax(o.tax); else setTax(tax);
+        showReading();
+        for(const c of box.children) c.setAttribute('aria-pressed', String(c === chip));
+      });
+      return chip;
+    })));
+  }
+
+  // ---- 声 ----
+  $('voiceBtn').hidden = $('adult').hidden = !voiceSupported;
+  $('voiceBtn').addEventListener('click', () => listen({
+    onStart(){ $('voiceBtn').classList.add('on'); $('voiceText').replaceChildren(...R('{聞|き}いて いるよ')); note('「ポテトチップス 100{円|えん}」の ように {話|はな}してね'); },
+    onInterim(){ $('voiceText').replaceChildren(...R('{聞|き}こえて いるよ')); },
+    onEnd(){ $('voiceBtn').classList.remove('on'); $('voiceText').replaceChildren(...R('{声|こえ}で {入|い}れる')); },
+    onResult(r){
+      if(r.name) nameInput.value = r.name;
+      if(r.price) priceInput.value = r.price;
+      if(r.qty) setQty(r.qty);
+      $('nameChips').replaceChildren(); $('priceChips').replaceChildren();
+      setTax(tax); showReading();
+      note(!toYen(priceInput.value) ? 'ねだんも {教|おし}えてね' : '{合|あ}って いるか {見|み}てから、かごに {入|い}れてね');
+    },
+    onError(kind){
+      note({ denied: 'マイクが {使|つか}えないよ。{家|いえ}の {人|ひと}か {先生|せんせい}に {聞|き}いてね', network: 'つながらないよ。{手|て}で {入|い}れてね',
+        silent: '{聞|き}こえなかったよ。もう{一度|いちど} {話|はな}してね' }[kind], true);
+    }
+  }));
+
+  // ---- 写真(端末の中だけで読み取る) ----
+  let worker = null, workerTimer, scanId = 0;
+  function ready(){ try{ return localStorage.getItem(READY) === '1'; }catch(e){ return false; } }
+  function idleNote(){ return $('photo').hidden || ready() ? '' : '{写真|しゃしん}は、{初|はじ}めてのとき だけ じゅんびに {時間|じかん}が かかるよ（{約|やく}9MB）'; }
+  function stopWorker(){ clearTimeout(workerTimer); worker?.terminate(); worker = null; }
+  async function pixels(file){
+    const url = URL.createObjectURL(file);
+    try{
+      const img = new Image();
+      img.src = url;
+      await img.decode().catch(() => { throw Object.assign(new Error('画像を開けません'), { unreadable: true }); });
+      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    }finally{ URL.revokeObjectURL(url); }
+  }
+  function recognize(image){
+    clearTimeout(workerTimer);
+    worker ||= new Worker('ocr/worker.js', { type: 'module' });
+    return new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => {
+        if(data.type === 'progress') note(data.ratio < 1 ? `じゅんび して いるよ… ${Math.floor(data.ratio * 100)}%` : '{読|よ}んで いるよ…');
+        else if(data.type === 'result') resolve(data.items);
+        else if(data.type === 'error') reject(new Error(data.message));
+      };
+      worker.onerror = e => reject(new Error(e.message || '読み取りを開始できません'));
+      worker.postMessage({ type: 'read', image }, [image.data.buffer]);
+    });
+  }
+  const taxOf = kind => kind === '税抜' ? 'ex' : kind === '税込' ? 'in' : '';
+  const LABELS = { 税込: '{税|ぜい}こみ', 税抜: '{税|ぜい}ぬき', 単価: '{量|りょう}あたり', 値下げ: '{安|やす}く なった', 半額: '{半額|はんがく}' };
+  const label = text => LABELS[text] || (text || '').replace('割引', '{割引|わりびき}').replace('円引', '{円引|えんび}き').replace('%引', '%{引|び}き');
+  async function scan(file){
+    const id = ++scanId;
+    $('nameChips').replaceChildren(); $('priceChips').replaceChildren();
+    $('scanBtn').disabled = $('pickBtn').disabled = true;
+    note('{読|よ}んで いるよ…');
+    try{
+      const [{ readPriceTag }, image] = await Promise.all([import('./ocr/price-tag.js'), pixels(file)]);
+      const found = readPriceTag(await recognize(image));
+      try{ localStorage.setItem(READY, '1'); }catch(e){ /* 案内が残るだけ */ }
+      if(id !== scanId) return;
+      const { names, discount } = found;
+      // 量あたりのねだんしか読めなかったときは、使わない
+      const prices = found.prices.every(p => p.label === '単価') ? [] : found.prices;
+      if(names[0]) nameInput.value = names[0];
+      if(prices.length) priceInput.value = prices[0].value;
+      setTax(taxOf(prices[0]?.tax) || tax);
+      showReading();
+      showChips($('nameChips'), nameInput, names.map(n => ({ value: n, nodes: chipName(n) })));
+      showChips($('priceChips'), priceInput, prices.map(p => ({ value: String(p.value), tax: taxOf(p.tax), nodes: R(`${label(p.label)} ${p.value}{円|えん}`.trim()) })));
+      if(!prices.length) note('ねだんが {読|よ}めなかったよ。{値札|ねふだ}の {写真|しゃしん}を {大|おお}きく とるか、{数字|すうじ}を {入|い}れてね', true);
+      else if(discount) note('{安|やす}く なった ねだんだよ。{合|あ}って いるか {見|み}てね');
+      else note('{合|あ}って いるか {見|み}てから、かごに {入|い}れてね');
+    }catch(e){
+      console.error('値札の読み取りに失敗しました', e);
+      stopWorker();
+      note(e.unreadable ? 'この {写真|しゃしん}は {開|ひら}けないよ。ほかの {写真|しゃしん}に してね'
+        : !ready() || !navigator.onLine ? 'じゅんびが できなかったよ。{電波|でんぱ}の よい ところで もう{一度|いちど} やってね'
+        : '{読|よ}めなかったよ。{手|て}で {入|い}れてね', true);
+    }finally{
+      $('scanBtn').disabled = $('pickBtn').disabled = false;
+      clearTimeout(workerTimer);
+      workerTimer = setTimeout(stopWorker, 60000);
+    }
+  }
+  // 候補のうち読み方の分からない漢字は、選んだあとに読み方を聞く
+  const chipName = n => nodes(furigana(n, readings));
+  for(const [btn, input] of [['scanBtn', 'scanFile'], ['pickBtn', 'pickFile']]){
+    $(btn).addEventListener('click', () => $(input).click());
+    $(input).addEventListener('change', () => {
+      const file = $(input).files[0];
+      $(input).value = '';
+      if(file) scan(file);
+    });
+  }
+  $('photo').hidden = !('DecompressionStream' in window && 'Worker' in window);
+
+  // ---- 操作 ----
+  // iOSではキーボードが出ている間のタップがclickにならないことがあるため、指を離した時点でも受け付ける
+  let start = null;
+  $('addBtn').addEventListener('touchstart', e => { start = e.touches[0]; }, { passive: true });
+  $('addBtn').addEventListener('touchend', e => {
+    const t = e.changedTouches[0];
+    if(!start || !e.cancelable || Math.hypot(t.clientX - start.clientX, t.clientY - start.clientY) > 10) return;
+    e.preventDefault();
+    addItem();
+  });
+  $('addBtn').addEventListener('click', addItem);
+  $('clearBtn').addEventListener('click', () => { clearForm(); render(); });
+  $('minus').addEventListener('click', () => setQty(qty - 1));
+  $('plus').addEventListener('click', () => setQty(qty + 1));
+  document.querySelectorAll('[data-tax]').forEach(b => b.addEventListener('click', () => { setTax(b.dataset.tax); save(); }));
+  nameInput.addEventListener('input', e => { if(!e.isComposing) showReading(); });
+  nameInput.addEventListener('compositionend', showReading);
+  priceInput.addEventListener('input', () => setTax(tax));
+  budgetInput.addEventListener('input', () => { budget = toYen(budgetInput.value); save(); render(); });
+  $('resetBtn').addEventListener('click', () => $('resetDialog').showModal());
+  $('resetNo').addEventListener('click', () => $('resetDialog').close());
+  $('resetYes').addEventListener('click', () => { items = []; $('resetDialog').close(); clearForm(); save(); render(); });
+  $('modeBtn').addEventListener('click', () => {
+    try{ localStorage.setItem(MODE, 'normal'); }catch(e){ /* 覚えられないだけ */ }
+    location.href = './';
+  });
+
+  load();
+  budgetInput.value = budget || '';
+  clearForm();
+  render();
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(err => console.error('オフライン対応の準備に失敗しました', err));
+</script>
+</body>
+</html>
